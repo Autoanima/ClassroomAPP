@@ -395,7 +395,7 @@ function getRoster() {
     else { roster.jobs[id] = names; if (String(r[1]).trim()) roster.labels[id] = String(r[1]).trim(); }
   });
   roster.workCaps = Object.fromEntries(workDefinitions().map(d => [d.id, d.cap]));
-  Object.assign(roster.jobs, JSON.parse(PropertiesService.getScriptProperties().getProperty('ROSTER_EXTRA_IN') || '{}'));
+  Object.assign(roster.jobs, controlRead('ROSTER_EXTRA_IN',{}));
   return roster;
 }
 
@@ -412,7 +412,7 @@ function saveRoster(r) {
     });
     if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, HEAD_ROSTER.length).clearContent();
     if (rows.length) sh.getRange(2, 1, rows.length, HEAD_ROSTER.length).setValues(rows);
-    PropertiesService.getScriptProperties().setProperty('ROSTER_EXTRA_IN', JSON.stringify(r.jobs || {}));
+    controlSave('ROSTER_EXTRA_IN',r.jobs || {});
     if (r.outdoor) saveOutdoor(r.outdoor);
     return { ok: true, roster: rosterWithOutdoor() };
   });
@@ -461,7 +461,7 @@ function getOutdoor() {
     sh = getSS().getSheetByName(SHEET_OUT);
   }
   const out = Object.assign({ name: SHEET_OUT }, readOutdoorRows(sh));
-  Object.assign(out.jobs, JSON.parse(PropertiesService.getScriptProperties().getProperty('ROSTER_EXTRA_OUT') || '{}'));
+  Object.assign(out.jobs, controlRead('ROSTER_EXTRA_OUT',{}));
   return out;
 }
 /** 把外掃工作分配寫進工作表：只更新有傳來的代號，其他列原封不動 */
@@ -480,8 +480,8 @@ function writeOutdoorRows(sh, o) {
   if (rows.length) sh.getRange(2, 1, rows.length, 4).setValues(rows);
 }
 function saveOutdoor(o) {
-  const props = PropertiesService.getScriptProperties(), extra = JSON.parse(props.getProperty('ROSTER_EXTRA_OUT') || '{}');
-  Object.assign(extra, o.jobs || {}); props.setProperty('ROSTER_EXTRA_OUT', JSON.stringify(extra));
+  const extra = controlRead('ROSTER_EXTRA_OUT',{});
+  Object.assign(extra, o.jobs || {}); controlSave('ROSTER_EXTRA_OUT',extra);
   writeOutdoorRows(getSheet(SHEET_OUT, HEAD_ROSTER), o);
 }
 /** 從舊的外掃 App 試算表匯入（第一次自動；選單也可以手動重新匯入，會覆蓋這裡的） */
@@ -5027,6 +5027,7 @@ function classControl(who, c) {
     case 'jobsConfig': return workPickConfigure(who, c);
     case 'jobsStart': return workPickStart(who, c);
     case 'jobsPick': return workPickChoose(who, c);
+    case 'jobsApply': return workPickApply(who, c);
     case 'jobsStop':
       if (!who.teacher) throw new Error('只有導師可以控制工作選填');
       withLock(() => { const s = controlRead('WORK_PICK', {}); s.open = false; controlSave('WORK_PICK', s); controlAudit(who, '停止工作選填', '', ''); });
@@ -5191,7 +5192,14 @@ function adminRemoveItem(who, c) {
   return shopState(who);
 }
 function workDefinitions() { const defs=controlRead('WORK_DEFS',[]);if(defs.length)for(const id of ['out:I1','out:I2'])if(!defs.some(d=>d.id===id))defs.push({id,name:'外掃檢查人員 '+id.slice(-1),cap:1});return defs; }
-function workFixedKeys() { const k=getRoster().inspectors?.I1;return getStudents().students.includes(k)?[k]:[]; }
+function workFixedKeys() {
+  const students = getStudents().students;
+  const configured = getRoster().inspectors?.I1;
+  if (students.includes(configured)) return [configured];
+  const roles = cadreMap();
+  const officers = students.filter(key => (roles[key] || []).some(role => /衛生|環保/.test(role)));
+  return officers.length === 1 ? officers : [];
+}
 function workPickConfigure(who,c) {
   if(!who.teacher)throw new Error('只有導師可以更改各區人數');
   withLock(()=>{
@@ -5217,12 +5225,13 @@ function workPickView(who) {
 function workPickStart(who,c) {
   if(!who.teacher)throw new Error('只有導師可以開放工作選填');
   const rank=rankOrder(who,c.exam),defs=workDefinitions(),fixed=workFixedKeys();
+  if (fixed.length !== 1) throw new Error('請先指定一位固定的環保股長，再開放工作選填。');
   rank.order=rank.order.filter(k=>!fixed.includes(k));
   if(!defs.length)throw new Error('尚未儲存工作名額設定，請先展開「導師設定各掃區人數」並儲存。');
   if(workCapacity(defs,rank.order.length).shortage)throw new Error(workCapacityError(defs,rank.order.length));
   withLock(()=>{
     if(controlRead('WORK_PICK',{}).open)throw new Error('選填已經進行中');
-    controlSave('WORK_PICK',{open:true,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,label:rank.label,session:Utilities.getUuid(),started:Date.now()});
+    controlSave('WORK_PICK',{open:true,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,label:rank.label,fixed:fixed[0],session:Utilities.getUuid(),started:Date.now()});
     controlAudit(who,'開放工作選填','',rank.label);
   });return workPickView(who);
 }
@@ -5233,18 +5242,54 @@ function workPickChoose(who,c) {
     const k=s.order[s.turn];if(!k||!def||!def.cap)throw new Error('這個工作不開放選填');
     if(Object.values(s.picks).filter(id=>id===c.id).length>=def.cap)throw new Error('這個掃區人數已滿');
     s.picks[k]=c.id;s.turn++;if(s.turn>=s.order.length)s.open=false;
-    // 全部選完才一次更新工作分配；環保股長與 DUTY 不在可選資料中。
-    if(!s.open){
-      for(const d of defs){
-        const [area,id]=d.id.split(':'),ek=area==='in'?'ROSTER_EXTRA_IN':'ROSTER_EXTRA_OUT',extra=controlRead(ek,{});
-        const chosen=Object.keys(s.picks).filter(k=>s.picks[k]===d.id);if(!/^I/.test(id)){extra[id]=chosen;controlSave(ek,extra);}
-        const sh=getSheet(area==='in'?SHEET_ROSTER:SHEET_OUT,HEAD_ROSTER),rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,4).getValues():[];
-        const i=rows.findIndex(r=>String(r[0])===id);
-        if(i<0)sh.appendRow([id,d.name,chosen[0]||'',chosen[1]||'']);else sh.getRange(i+2,3,1,2).setValues([[chosen[0]||'',chosen[1]||'']]);
-      }
+    if (!s.open || s.appliedAt) s.pendingSync = true;
+    controlSave('WORK_PICK', s);
+    controlAudit(who, '選取工作', k, def.name);
+    if (s.pendingSync) syncWorkPicks(s, defs);
+  });
+  return workPickView(who);
+}
+
+function workPickApply(who, command) {
+  if (!who.teacher) throw new Error('只有導師可以同步選填名單');
+  withLock(() => {
+    const state = controlRead('WORK_PICK', {});
+    if (!state.session || state.session !== command.session || !Object.keys(state.picks || {}).length) {
+      throw new Error('選填名單已變更，請重新讀取。');
     }
-    controlSave('WORK_PICK',s);controlAudit(who,'選取工作',k,def.name);
-  });return workPickView(who);
+    syncWorkPicks(state, workDefinitions());
+    controlAudit(who, '同步工作選填', '', state.session);
+  });
+  return workPickView(who);
+}
+
+function syncWorkPicks(state, defs) {
+  const fixed = state.fixed || workFixedKeys()[0];
+  if (!fixed) throw new Error('請先指定一位固定的環保股長，再同步工作分配。');
+  for (const area of ['in','out']) {
+    const extraKey = area === 'in' ? 'ROSTER_EXTRA_IN' : 'ROSTER_EXTRA_OUT';
+    const extra = controlRead(extraKey, {});
+    const sheet = getSheet(area === 'in' ? SHEET_ROSTER : SHEET_OUT, HEAD_ROSTER);
+    const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow()-1, 4).getValues() : [];
+    const updates = defs.filter(def => def.id.startsWith(area+':')).map(def => {
+      const id = def.id.split(':')[1];
+      const names = Object.keys(state.picks).filter(key => key !== fixed && state.picks[key] === def.id);
+      if (!id.startsWith('I')) extra[id] = names;
+      return {id, label:def.name, names};
+    });
+    if (area === 'in') updates.push({id:'I1',label:'環保股長',names:[fixed]});
+    for (const {id,label,names} of updates) {
+      const index = rows.findIndex(row => String(row[0]).trim() === id);
+      const values = [names[0] || '', names[1] || ''];
+      if (index < 0) sheet.appendRow([id, label, ...values]);
+      else sheet.getRange(index+2, 3, 1, 2).setValues([values]);
+    }
+    controlSave(extraKey, extra);
+  }
+  state.fixed = fixed;
+  state.pendingSync = false;
+  state.appliedAt = Date.now();
+  controlSave('WORK_PICK', state);
 }
 
 function boardRepeat(who, c) {

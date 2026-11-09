@@ -258,7 +258,7 @@ test('teacher removal reduces actual free-card inventory without charging or ref
   assert.throws(()=>t.c.adminRemoveItem({key:'cadre'},{key:'student',type:'card',id:'煙火'}),/只有導師/);
 });
 test('work selection enforces turn, capacity and locked roles, then persists more than two assignees',()=>{
-  const t=setup();t.c.rankOrder=()=>({order:['cadre','inspector','helper'],label:'第一次段考'});
+  const t=setup();t.c.getRoster=()=>({inspectors:{I1:'student'}});t.c.rankOrder=()=>({order:['cadre','inspector','helper'],label:'第一次段考'});
   assert.throws(()=>t.c.workPickConfigure({key:'cadre'},{defs:[]}),/只有導師/);
   t.c.workPickConfigure({teacher:true},{defs:[{id:'in:J06',name:'玻璃',cap:3},{id:'in:DUTY',name:'值日生',cap:4},{id:'in:I1',name:'環保',cap:1}]});
   assert.equal(t.c.workDefinitions().length,3);
@@ -312,7 +312,7 @@ test('weather expiry normalizes Sheets Date cells and rejects malformed expiry',
 
 
 test('work capacity reports exact deficit and unsaved settings separately',()=>{
- const t=setup();t.c.rankOrder=()=>({order:['a','b','c','d'],label:'測試'});
+ const t=setup();t.c.getStudents=()=>({students:['a','b','c','d','fixed']});t.c.getRoster=()=>({inspectors:{I1:'fixed'}});t.c.rankOrder=()=>({order:['a','b','c','d'],label:'測試'});
  assert.throws(()=>t.c.workPickStart({teacher:true},{exam:0}),/尚未儲存/);
  t.c.workPickConfigure({teacher:true},{defs:[{id:'in:J01',name:'內掃',cap:0},{id:'out:J01',name:'外掃',cap:1}]});
  const c=t.c.workPickView({teacher:true}).capacity;
@@ -324,7 +324,7 @@ test('work capacity reports exact deficit and unsaved settings separately',()=>{
 
 
 test('only indoor environmental officer is fixed; outdoor inspectors can be replaced by picks',()=>{
- const t=setup();t.c.getRoster=()=>({inspectors:{I1:'cadre'},jobs:{}});t.c.rankOrder=()=>({order:['cadre','inspector','helper','student'],label:'測試'});
+ const t=setup();t.c.getRoster=()=>({inspectors:{},jobs:{}});t.c.cadreMap=()=>({cadre:['衛生']});t.c.rankOrder=()=>({order:['cadre','inspector','helper','student'],label:'測試'});
  t.c.workPickConfigure({teacher:true},{defs:[{id:'in:J01',name:'掃地',cap:1}]});
  const cap=t.c.workPickView({teacher:true}).capacity;assert.equal(cap.fixed,1);assert.equal(cap.required,3);assert.equal(cap.total,3);assert.equal(cap.shortage,0);
  const started=t.c.workPickStart({teacher:true},{exam:0});assert.deepEqual(Array.from(started.order),['inspector','helper','student']);

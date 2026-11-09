@@ -2631,6 +2631,7 @@
     openSheet, closeSheet, sheetHead, sheetHandlers, changeHandlers, sheetMode: () => sheetMode, sheetBody,
     simulateUser: SIM ? name => { setUser(name); ui.tab = SIM; saveUi(); location.reload(); } : null,
     tabHooks, showTab, currentTab: () => ui.tab, started: () => started,
+    reloadWorkRoster: () => syncRoster(),
     prefetch: {}, addPrefetch(tab, fn) { (App.prefetch[tab] ||= []).push(fn); },
     on(ev, fn) { (listeners[ev] ||= []).push(fn); },
     emit(ev, ...a) { (listeners[ev] || []).forEach(fn => fn(...a)); },

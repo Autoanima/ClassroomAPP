@@ -59,6 +59,7 @@
     h+=`<button class="btn work-screen-toggle" data-cc="jobsWhiteboard">${jobsWhiteboard?'↩ 離開選工作白板':'⛶ 選工作白板全畫面'}</button>`;
     if (jobs.teacher && !A.SIM) h += '<a class="btn" href="?simulate=jobs" target="_blank" rel="noopener">🧪 模擬依序選工作</a>';
     if (jobs.teacher) {
+      if (jobs.session && Object.keys(jobs.picks || {}).length) h += `<button class="btn" data-cc="jobsApply">同步已選名單到掃地檢查</button>`;
       h += `<div id="jobCapacitySaved">${capacityHtml(jobs.defs.length?jobs.defs:defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div>`;
       h += `<details class="job-config"><summary>導師設定各掃區人數</summary><p>先停止選填再更改；每位同學一個工作，總名額須足夠全班。</p><div id="jobCapacityDraft">${capacityHtml(defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div><div class="job-cap-grid">${defaultDefs().map(d => `<label>${esc(d.name)}<input type="number" min="0" max="44" data-job-cap="${d.id}" data-name="${esc(d.name)}" value="${d.cap}"${jobs.open || /^out:I/.test(d.id) ? ' disabled' : ''}></label>`).join('')}</div><button class="btn" data-cc="jobsConfig"${jobs.open ? ' disabled' : ''}>儲存人數設定</button></details>`;
       h += `<div class="actions"><select id="jobPickExam">${['第一次','第二次','第三次'].map((x,i)=>`<option value="${i}">${x}段考順序</option>`).join('')}</select><button class="btn btn--primary" data-cc="jobsStart"${jobs.open ? ' disabled' : ''}>開放新一輪選填</button><button class="btn" data-cc="jobsSkip"${jobs.open ? '' : ' disabled'}>目前同學延後</button><button class="btn" data-cc="jobsStop"${jobs.open ? '' : ' disabled'}>停止選填</button></div>`;
@@ -99,6 +100,10 @@
       try { duty = await call(command); A.updateDuty(duty.today); renderDuty(); toast('值日生已更新，操作人已記錄'); } catch(err) { await A.ask(err.message,'無法開放或更新選填'); b.disabled = false; }
     } else if (act.startsWith('jobs')) {
       let command = { act };
+      if (act === 'jobsApply') {
+        command.session = jobs.session;
+        if (!await A.ask('同步目前已選的名單？尚未選填的同學會留在順序中，未選掃區暫時留空。', '同步名單')) return;
+      }
       if (act === 'jobsConfig') command.defs = [...document.querySelectorAll('[data-job-cap]')].map(x=>({id:x.dataset.jobCap,name:x.dataset.name,cap:Number(x.value)}));
       if (act === 'jobsStart') {
         const draft=[...document.querySelectorAll('[data-job-cap]')];
@@ -169,13 +174,29 @@
       if(s.defs.length&&A.SIM)for(const id of ['out:I1','out:I2'])if(!s.defs.some(d=>d.id===id))s.defs.push({id,name:'外掃檢查人員 '+id.slice(-1),cap:1});
       if(!s.defs.length) { s.defs=defaultDefs();const missing=A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0);if(A.SIM&&missing>0&&s.defs.length)(s.defs.find(d=>/玻璃/.test(d.name))||s.defs[0]).cap+=missing; }
       if(c.act==='jobsConfig'){if(!A.isTeacher())throw new Error('只有導師可設定');if(s.open)throw new Error('請先停止選填');s.defs=c.defs.filter(d=>/^(in|out):J\d+$|^out:I[12]$/.test(d.id)).map(d=>({...d,cap:/^out:I[12]$/.test(d.id)?1:Math.max(0,Math.min(44,Math.floor(Number(d.cap)||0)))}));}
-      if(c.act==='jobsStart'){if(!A.isTeacher())throw new Error('只有導師可開放');if(s.open)throw new Error('請先停止本輪選填');if(s.defs.reduce((n,d)=>n+d.cap,0)<A.students().length-fixedDemo().length)throw new Error(`總名額不足：目前 ${s.defs.reduce((n,d)=>n+d.cap,0)} 個名額；需選填 ${A.students().length-fixedDemo().length} 人，還差 ${A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0)} 個名額。請調整並儲存。`);const r=await A.testSeatApi('rankOrder',{exam:c.exam});s.order=r.order.filter(k=>!fixedDemo().includes(k));s.turn=0;s.picks={};s.open=true;}
+      if(c.act==='jobsStart'){if(!A.isTeacher())throw new Error('只有導師可開放');if(s.open)throw new Error('請先停止本輪選填');if(s.defs.reduce((n,d)=>n+d.cap,0)<A.students().length-fixedDemo().length)throw new Error(`總名額不足：目前 ${s.defs.reduce((n,d)=>n+d.cap,0)} 個名額；需選填 ${A.students().length-fixedDemo().length} 人，還差 ${A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0)} 個名額。請調整並儲存。`);const r=await A.testSeatApi('rankOrder',{exam:c.exam});s.order=r.order.filter(k=>!fixedDemo().includes(k));s.turn=0;s.picks={};s.open=true;s.session='demo-'+Date.now();s.appliedAt=0;}
       if(c.act==='jobsStop'){if(!A.isTeacher())throw new Error('只有導師可停止');s.open=false;}
       if(c.act==='jobsSkip'&&s.open){if(!A.isTeacher())throw new Error('只有導師可延後');s.order.push(s.order.splice(s.turn,1)[0]);}
       if(c.act==='jobsPick'){
         if(!s.open||(!A.isTeacher()&&s.order[s.turn]!==me))throw new Error('還沒輪到你');
         const d=s.defs.find(x=>x.id===c.id);if(!d||Object.values(s.picks).filter(x=>x===c.id).length>=d.cap)throw new Error('人數已滿');
-        s.picks[s.order[s.turn++]]=c.id;if(s.turn>=s.order.length){s.open=false;const roster=JSON.parse(JSON.stringify(A.roster()));for(const d of s.defs){const keys=Object.keys(s.picks).filter(k=>s.picks[k]===d.id),parts=d.id.split(':');if(parts[0]==='in')roster.jobs[parts[1]]=keys;else if(roster.outdoor){if(/^I/.test(parts[1]))roster.outdoor.inspectors[parts[1]]=keys[0]||'';else roster.outdoor.jobs[parts[1]]=keys;}}A.store.set('indoor.demoroster.v1.test',roster);}
+        s.picks[s.order[s.turn++]]=c.id;
+        if(s.turn>=s.order.length)s.open=false;
+      }
+      if (c.act === 'jobsApply' && (!A.isTeacher() || s.session !== c.session)) throw new Error('無法同步這輪名單');
+      if (c.act === 'jobsApply' || (c.act === 'jobsPick' && (!s.open || s.appliedAt))) {
+        const roster = JSON.parse(JSON.stringify(A.roster()));
+        for (const def of s.defs) {
+          const names = Object.keys(s.picks).filter(key => s.picks[key] === def.id);
+          const [area,id] = def.id.split(':');
+          if (area === 'in') roster.jobs[id] = names;
+          else if (roster.outdoor) {
+            if (id.startsWith('I')) roster.outdoor.inspectors[id] = names[0] || '';
+            else roster.outdoor.jobs[id] = names;
+          }
+        }
+        s.appliedAt = Date.now();
+        A.store.set('indoor.demoroster.v1.test', roster);
       }
       const inside=s.defs.filter(d=>d.id.startsWith('in:')).reduce((n,d)=>n+d.cap,0),outside=s.defs.filter(d=>d.id.startsWith('out:')).reduce((n,d)=>n+d.cap,0),fixed=fixedDemo().length,required=A.students().length-fixed;
       save();return {ok:true,...s,capacity:{inside,outside,total:inside+outside,fixed,students:A.students().length,required,shortage:Math.max(0,required-inside-outside)},teacher:A.isTeacher(),myTurn:s.open&&s.order[s.turn]===me};
