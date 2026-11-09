@@ -59,7 +59,7 @@
     h+=`<button class="btn work-screen-toggle" data-cc="jobsWhiteboard">${jobsWhiteboard?'↩ 離開選工作白板':'⛶ 選工作白板全畫面'}</button>`;
     if (jobs.teacher && !A.SIM) h += '<a class="btn" href="?simulate=jobs" target="_blank" rel="noopener">🧪 模擬依序選工作</a>';
     if (jobs.teacher) {
-      if (jobs.session && Object.keys(jobs.picks || {}).length) h += `<button class="btn" data-cc="jobsApply">同步已選名單到掃地檢查</button>`;
+      if (jobs.session && (jobs.pendingSync || Object.keys(jobs.picks || {}).length)) h += `<button class="btn" data-cc="jobsApply">同步已選名單到掃地檢查</button>`;
       h += `<div id="jobCapacitySaved">${capacityHtml(jobs.defs.length?jobs.defs:defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div>`;
       h += `<details class="job-config"><summary>導師設定各掃區人數</summary><p>先停止選填再更改；每位同學一個工作，總名額須足夠全班。</p><div id="jobCapacityDraft">${capacityHtml(defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div><div class="job-cap-grid">${defaultDefs().map(d => `<label>${esc(d.name)}<input type="number" min="0" max="44" data-job-cap="${d.id}" data-name="${esc(d.name)}" value="${d.cap}"${jobs.open || /^out:I/.test(d.id) ? ' disabled' : ''}></label>`).join('')}</div><button class="btn" data-cc="jobsConfig"${jobs.open ? ' disabled' : ''}>儲存人數設定</button></details>`;
       h += `<div class="actions"><select id="jobPickExam">${['第一次','第二次','第三次'].map((x,i)=>`<option value="${i}">${x}段考順序</option>`).join('')}</select><button class="btn btn--primary" data-cc="jobsStart"${jobs.open ? ' disabled' : ''}>開放新一輪選填</button><button class="btn" data-cc="jobsSkip"${jobs.open ? '' : ' disabled'}>目前同學延後</button><button class="btn" data-cc="jobsStop"${jobs.open ? '' : ' disabled'}>停止選填</button></div>`;
@@ -110,7 +110,7 @@
         if(!jobs.defs.length||draft.some(el=>Number(el.value)!==jobs.defs.find(d=>d.id===el.dataset.jobCap)?.cap)){await A.ask('名額設定尚未儲存。請先按「儲存人數設定」，再開放選填。','設定未儲存');return;}
         const cap=jobs.capacity;
         if(cap?.shortage){await A.ask(`內掃 ${cap.inside} ＋外掃 ${cap.outside} ＝ ${cap.total} 個名額；需選填 ${cap.required} 人，還差 ${cap.shortage} 個名額。請調整後儲存。`,'總名額不足');return;}
-        command.exam = Number($('#jobPickExam').value); if (!await A.ask('開始新一輪依序選工作？目前工作分配會在本輪選完後更新。', '開放選填')) return; }
+        command.exam = Number($('#jobPickExam').value); if (!await A.ask('開始新一輪依序選工作？可選掃區的舊人員會清空，保留固定環保股長。每選一位，掃地檢查就會更新。', '開放選填')) return; }
       if (act === 'jobsPick') { command.id = b.dataset.id; if (!await A.ask('確定選擇這項工作？會留下選填紀錄。', '選這項')) return; }
       b.disabled = true;
       try { jobs = await call(command); A.renderWorkPick(); await reloadWorkRoster(); toast('已更新工作選填'); } catch(err) { toast(err.message); b.disabled = false; }
@@ -184,7 +184,7 @@
         if(s.turn>=s.order.length)s.open=false;
       }
       if (c.act === 'jobsApply' && (!A.isTeacher() || s.session !== c.session)) throw new Error('無法同步這輪名單');
-      if (c.act === 'jobsApply' || (c.act === 'jobsPick' && (!s.open || s.appliedAt))) {
+      if (c.act === 'jobsStart' || c.act === 'jobsApply' || (c.act === 'jobsPick' && (!s.open || s.appliedAt))) {
         const roster = JSON.parse(JSON.stringify(A.roster()));
         for (const def of s.defs) {
           const names = Object.keys(s.picks).filter(key => s.picks[key] === def.id);

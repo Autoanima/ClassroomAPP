@@ -125,8 +125,9 @@ test('job simulation enforces capacity and turn and applies only its demo roster
   A.fmtDate=()=> '2026/11/02';
   await assert.rejects(call({act:'jobsStart'}),/總名額不足/);
   await call({act:'jobsConfig',defs:[{id:'in:J01',name:'工作',cap:2}]});await call({act:'jobsStart',exam:0});
+  assert.equal(data['indoor.demoroster.v1.test'].jobs.J01.length,0);
   teacher=false;me='s2';await assert.rejects(call({act:'jobsPick',id:'in:J01'}),/還沒輪到/);
-  me='s1';await call({act:'jobsPick',id:'in:J01'});assert.equal(data['indoor.demoroster.v1.test'],undefined);
+  me='s1';await call({act:'jobsPick',id:'in:J01'});assert.deepEqual(Array.from(data['indoor.demoroster.v1.test'].jobs.J01),['s1']);
   me='s2';const r=await call({act:'jobsPick',id:'in:J01'});assert.equal(r.open,false);assert.deepEqual(Array.from(data['indoor.demoroster.v1.test'].jobs.J01),students);assert.deepEqual(roster.jobs.J01,['old']);
 });
 

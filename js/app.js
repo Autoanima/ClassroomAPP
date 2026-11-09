@@ -2642,6 +2642,7 @@
     mountMap('clean', 'clean').el.addEventListener('click', onCleanClick);
     $('#outMap').addEventListener('click', onCleanClick);
     tabHooks.clean = () => {
+      syncRoster();
       // 學生打開時：直接切到自己負責的那一區（內掃或外掃）
       if (isViewer() && settings.me) {
         const areas = new Set(ALL_ITEMS.filter(it => (it.owners || []).includes(settings.me)).map(it => it.area));

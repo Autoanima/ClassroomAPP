@@ -5231,7 +5231,11 @@ function workPickStart(who,c) {
   if(workCapacity(defs,rank.order.length).shortage)throw new Error(workCapacityError(defs,rank.order.length));
   withLock(()=>{
     if(controlRead('WORK_PICK',{}).open)throw new Error('選填已經進行中');
-    controlSave('WORK_PICK',{open:true,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,label:rank.label,fixed:fixed[0],session:Utilities.getUuid(),started:Date.now()});
+    const state = {open:true,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,
+      label:rank.label,fixed:fixed[0],session:Utilities.getUuid(),started:Date.now(),pendingSync:true};
+    controlSave('WORK_PREVIOUS_ROSTER', {session:state.session, roster:rosterWithOutdoor()});
+    controlSave('WORK_PICK', state);
+    syncWorkPicks(state, defs);
     controlAudit(who,'開放工作選填','',rank.label);
   });return workPickView(who);
 }
@@ -5254,7 +5258,7 @@ function workPickApply(who, command) {
   if (!who.teacher) throw new Error('只有導師可以同步選填名單');
   withLock(() => {
     const state = controlRead('WORK_PICK', {});
-    if (!state.session || state.session !== command.session || !Object.keys(state.picks || {}).length) {
+    if (!state.session || state.session !== command.session || (!state.pendingSync && !Object.keys(state.picks || {}).length)) {
       throw new Error('選填名單已變更，請重新讀取。');
     }
     syncWorkPicks(state, workDefinitions());
@@ -5282,7 +5286,9 @@ function syncWorkPicks(state, defs) {
       const index = rows.findIndex(row => String(row[0]).trim() === id);
       const values = [names[0] || '', names[1] || ''];
       if (index < 0) sheet.appendRow([id, label, ...values]);
-      else sheet.getRange(index+2, 3, 1, 2).setValues([values]);
+      else if (String(rows[index][2] || '') !== values[0] || String(rows[index][3] || '') !== values[1]) {
+        sheet.getRange(index+2, 3, 1, 2).setValues([values]);
+      }
     }
     controlSave(extraKey, extra);
   }
