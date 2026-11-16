@@ -113,7 +113,7 @@ const SHEET_POINTS = '加扣分紀錄';
 const HEAD_POINTS = ['日期', '同學', '分數', '類別', '理由', '登記人', '登記時間', '編號'];
 
 // 學生（身分證字號登入）可以用的動作
-const SHOP_OK = { sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
+const SHOP_OK = { homeworkCollection:1, sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
 const STUDENT_OK = Object.assign({ classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
 // 幹部（自己的身分證字號登入）可以用的動作；環保股長另外可以做掃地檢查
 const CADRE_OK = Object.assign({ classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
@@ -147,6 +147,7 @@ function doPost(e) {
       if (!v) return json({ ok: false, error: '登入已過期，請重新登入', code: 'session' });
       const m = v.match(/^([SCG])\|(.*)$/);
       who = m ? { role: m[1], key: m[2] } : { role: 'S', key: v };
+      if (who.role !== 'G' && ignoredStudents().has(who.key)) return json({ok:false,error:'此帳號已暫停參與班務',code:'session'});
       const ok = who.role === 'G' ? GUEST_OK[req.action]
         : who.role === 'C' ? CADRE_OK[req.action] || (CHECKER_OK[req.action] && isInspector(who.key))
         : STUDENT_OK[req.action] || (MONITOR_OK[req.action] && isMonitor(who.key)) || (['addPoints', 'getPoints', 'delPoints'].indexOf(req.action) >= 0 && canScoreKey(who.key));
@@ -159,6 +160,7 @@ function doPost(e) {
       case 'ping': return json(ping());
       case 'getRoster': return json({ ok: true, roster: rosterWithOutdoor(), grade: PropertiesService.getScriptProperties().getProperty('CLASS_GRADE') || '' });
       case 'getLeave': return json(getLeave(who));
+      case 'homeworkCollection': return json(homeworkCollection(who, req));
       case 'resetHomeworkTerm': return json(resetHomeworkTerm(who));
       case 'getHomework': return json(getHomework(who));
       case 'saveHomework': return json(saveHomework(who, req.item || {}));
@@ -515,6 +517,13 @@ function rosterWithOutdoor() {
   // 幹部名單工作表：網頁依職位自動排入幹部欄位（不用在網頁上再填）
   if (rosterSheet()) { r.cadres = cadreMap(); r.cadreSource = rosterSheet().getName(); }
   if (!r.jobs.CLASS || !r.jobs.CLASS[0]) r.jobs.CLASS = [CONFIG.CLASS_NAME];
+  const ignored = ignoredStudents();
+  for (const area of [r, r.outdoor]) {
+    for (const id of Object.keys(area.jobs || {})) if (id !== 'CLASS') area.jobs[id] = area.jobs[id].filter(key => !ignored.has(key));
+    for (const id of Object.keys(area.inspectors || {})) if (ignored.has(area.inspectors[id])) area.inspectors[id] = '';
+  }
+  for (const key of ignored) if (r.cadres) delete r.cadres[key];
+  for (const role of Object.keys(r.courseHelpers || {})) r.courseHelpers[role] = r.courseHelpers[role].filter(key => !ignored.has(key));
   return r;
 }
 function setOutdoorSheet(url) {
@@ -636,10 +645,14 @@ function personOf(t, r) {
 }
 
 /** 從名單試算表讀取學生（需有「姓名」欄，可有「科別」「座號」） */
-function getStudents() {
+function getStudents(includeInactive = false) {
   const t = rosterTable();
   if (t.cName < 0) throw new Error('名單「' + t.name + '」裡找不到「姓名」欄');
   const students = t.rows.map(r => personOf(t, r)).filter(p => p.name).map(p => p.key);
+  if (!includeInactive) {
+    const ignored = ignoredStudents();
+    for (let i = students.length - 1; i >= 0; i--) if (ignored.has(students[i])) students.splice(i, 1);
+  }
   return { ok: true, source: t.name, className: CONFIG.CLASS_NAME || t.name.replace(/名單.*$/, '').trim(), students: students };
 }
 
@@ -767,6 +780,7 @@ function resetSessions() {
 function stuLogin(idno) {
   if (!/^[A-Z][A-Z0-9]\d{8}$/.test(normId(idno))) return { ok: false, error: '身分證字號格式不正確' };
   const key = keyOfId(idno);
+  if (key && ignoredStudents().has(key)) return {ok:false,error:'此帳號已暫停參與班務'};
   if (!key) {
     Utilities.sleep(1500); // 放慢亂猜的速度
     return { ok: false, error: '找不到這個身分證字號，請確認後再試，或請導師檢查名單', code: 'idno' };
@@ -819,6 +833,7 @@ function staffLogin(pw, unified = false) {
     return { ok: false, error: '密碼錯誤', code: 'token' };
   }
   const key = keyOfId(pw);
+  if (key && ignoredStudents().has(key)) return {ok:false,error:'此帳號已暫停參與班務'};
   if (!key) {
     Utilities.sleep(1500);
     return { ok: false, error: '找不到這個身分證字號，請確認後再試', code: 'idno' };
@@ -1395,6 +1410,8 @@ function lunchRows(week) {
 }
 /** 系統寄的信（寄件人是「🍱 訂便當小幫手」） */
 function botMail(list, from) {
+  const ignored = ignoredStudents();
+  list = list.filter(entry => !ignored.has(entry[0]));
   if (!list.length) return;
   const sh = getSheet(SHEET_MAIL, HEAD_MAIL), now = new Date();
   sh.getRange(sh.getLastRow() + 1, 1, list.length, HEAD_MAIL.length).setValues(list.map(m => [now, from || LUNCH_BOT, m[0], m[1], Utilities.getUuid().slice(0, 8), '']));
@@ -1646,7 +1663,7 @@ function changeView(who) {
 
 // ── 📥 各項作業與繳交資料追蹤：導師、幹部（小老師）設定繳交項目和時間，勾選誰交了；逾期標示、LINE 報表、站內信提醒 ──
 const SHEET_HW = '繳交追蹤';
-const HEAD_HW = ['編號', '名稱', '建立者', '開始', '截止', '對象', '說明', '已交', '建立時間', '狀態', '交給', '指定名單'];
+const HEAD_HW = ['編號', '名稱', '建立者', '開始', '截止', '對象', '說明', '已交', '建立時間', '狀態', '交給', '指定名單', '結束收件時間'];
 const HW_BOT = '📥 繳交提醒';
 const HW_TARGET = { all: '全班', data: '資料科', mm: '多媒科', custom: '指定同學' };
 const hwSheet = () => textSheet(SHEET_HW, HEAD_HW, [1, 2, 3, 6, 7, 8, 10, 11, 12]);
@@ -1660,7 +1677,7 @@ function hwRows() {
     try { done = JSON.parse(r[7] || '{}') || {}; } catch (e) { /* 壞掉就當作沒人交 */ }
     try { list = JSON.parse(r[11] || '[]') || []; } catch (e) { /* 沒有指定名單 */ }
     return { row: i + 2, id: String(r[0]), name: String(r[1]), by: String(r[2]), start: ms(r[3]), end: ms(r[4]), target: String(r[5]) || 'all', note: String(r[6]), done: done, t: ms(r[8]), status: String(r[9]),
-      to: String(r[10] || '') || String(r[2]), list: list };
+      to: String(r[10] || '') || String(r[2]), list: list, closedAt: ms(r[12]) };
   }).filter(x => x.id && x.status !== '刪除');
 }
 function hwTargets(target, students, list) {
@@ -1668,12 +1685,13 @@ function hwTargets(target, students, list) {
   return students.filter(k => target === 'custom' ? (list || []).indexOf(k) >= 0 : target === 'data' ? /^料/.test(k) : target === 'mm' ? /^多/.test(k) : true);
 }
 function getHomework(who) {
-  const mgr = canHw(who), me = who.teacher ? '' : who.key, students = getStudents().students;
+  const rows = hwRows(), canManage = canHw(who);
+  const mgr = canManage || rows.some(x => x.to === who.key), me = who.teacher ? '' : who.key, students = getStudents().students;
   const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));
-  const items = hwRows().map(x => {
+  const items = rows.map(x => {
     const people = hwTargets(x.target, students, x.list);
-    const base = { previousTerm:prior.has(x.id),id: x.id, name: x.name, by: x.by, to: x.to, start: x.start, end: x.end, target: x.target, note: x.note, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === (who.teacher ? CONFIG.TEACHER_NAME : who.key) || !!who.teacher };
-    if (mgr) return Object.assign(base, { people: people, done: x.done, list: x.list });
+    const base = { closedAt:x.closedAt, canClose:!!(who.teacher || x.to === me), previousTerm:prior.has(x.id),id: x.id, name: x.name, by: x.by, to: x.to, start: x.start, end: x.end, target: x.target, note: x.note, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === (who.teacher ? CONFIG.TEACHER_NAME : who.key) || !!who.teacher };
+    if (canManage || x.to === me) return Object.assign(base, { people: people, done: x.done, list: x.list });
     if (people.indexOf(me) < 0) return null;
     return Object.assign(base, { forMe: true, myDone: x.done[me] || 0 });
   }).filter(Boolean).sort((a, b) => a.end - b.end);
@@ -1709,7 +1727,7 @@ function saveHomework(who, it) {
       sh.getRange(x.row, 11, 1, 2).setValues([[to || x.to, JSON.stringify(list)]]);
     } else {
       const at = sh.getLastRow() + 1;
-      sh.getRange(at, 1, 1, HEAD_HW.length).setValues([[Utilities.getUuid().slice(0, 8), name, by, new Date(start), new Date(end), target, note, '{}', new Date(), '', to || by, JSON.stringify(list)]]);
+      sh.getRange(at, 1, 1, HEAD_HW.length).setValues([[Utilities.getUuid().slice(0, 8), name, by, new Date(start), new Date(end), target, note, '{}', new Date(), '', to || by, JSON.stringify(list), '']]);
       if (!sh.getRange(1, 11).getValue()) sh.getRange(1, 11, 1, 2).setValues([['交給', '指定名單']]).setFontWeight('bold').setBackground('#ede7fb');   // 舊的工作表補上欄位名稱
       sh.getRange(at, 4, 1, 2).setNumberFormat('yyyy/mm/dd hh:mm');
     }
@@ -1728,10 +1746,10 @@ function delHomework(who, id) {
 }
 /** 勾選誰交了：changes＝{ 同學: true/false }（記下勾選的時間，用來判斷是不是遲交） */
 function markHomework(who, id, changes) {
-  if (!canHw(who)) throw new Error('只有導師和幹部可以勾選');
   withLock(() => {
     const x = hwRows().find(r => r.id === String(id));
     if (!x) throw new Error('找不到這個項目');
+    if (!canHw(who) && x.to !== who.key) throw new Error('只有導師、幹部和收件人可以勾選');
     const now = Date.now();
     Object.keys(changes || {}).forEach(k => { if (changes[k]) { if (!x.done[k]) x.done[k] = now; } else delete x.done[k]; });
     hwSheet().getRange(x.row, 8).setValue(JSON.stringify(x.done));
@@ -1739,27 +1757,56 @@ function markHomework(who, id, changes) {
   return getHomework(who);
 }
 /** 逾期扣分：截止後還沒交（或晚交），每一天（不滿一天算一天）扣 HW_LATE_PER 分；持續計算到繳交為止；只有繳交新學期重算才解除舊項目 */
+function homeworkCollection(who, request) {
+  withLock(() => {
+    const item = hwRows().find(row => row.id === String(request.id));
+    if (!item) throw new Error('找不到這個項目');
+    const sheet = hwSheet();
+    if (request.close === true) {
+      if (!who.teacher && item.to !== who.key) throw new Error('只有導師或負責收件的人可以結束收件');
+      if (!item.closedAt) {
+        sheet.getRange(1, 13).setValue(HEAD_HW[12]);
+        sheet.getRange(item.row, 13).setValue(new Date());
+      }
+    } else {
+      if (!who.teacher) throw new Error('只有導師可以更改收件人');
+      const collector = String(request.to || '');
+      if (collector !== CONFIG.TEACHER_NAME && !getStudents().students.includes(collector)) throw new Error('請選擇收件人');
+      sheet.getRange(item.row, 11).setValue(collector);
+    }
+  });
+  return getHomework(who);
+}
+
+function homeworkLateDays(item, stop) {
+  const end = item.closedAt ? Math.min(item.end, item.closedAt) : item.end;
+  const regular = Math.max(0, Math.ceil((Math.min(stop, item.closedAt || stop) - end) / 864e5));
+  const doubled = item.closedAt ? Math.max(0, Math.ceil((stop - item.closedAt) / 864e5)) : 0;
+  return {total:Math.max(0, Math.ceil((stop - end) / 864e5)), weighted:regular + 2 * doubled};
+}
+
 function hwLatePenalties(rst) {
   const per = Number(CONFIG.HW_LATE_PER) || 0.2, students = getStudents().students, now = Date.now(), out = [];
   const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));
   hwRows().forEach(x => {
-    if (!x.end || x.end > now || prior.has(x.id)) return;
+    if (!x.end || prior.has(x.id)) return;
     hwTargets(x.target, students, x.list).forEach(k => {
-      const stop = x.done[k] || now, days = Math.ceil((stop - x.end) / 864e5);
+      const {total:days, weighted} = homeworkLateDays(x, x.done[k] || now);
       if (days <= 0) return;
-      out.push({ key: k, days: days, p: -Math.round(days * per * 100) / 100, name: x.name, to: x.to, end: x.end, done: !!x.done[k] });
+      out.push({ key: k, days: days, p: -Math.round(weighted * per * 100) / 100, name: x.name, to: x.to, end: x.end, done: !!x.done[k] });
     });
   });
   return out;
 }
 /** 發站內信提醒還沒交的同學（同一個項目 10 分鐘內只能發一次） */
 function remindHomework(who, id) {
-  if (!canHw(who)) throw new Error('只有導師和幹部可以發提醒');
   const x = hwRows().find(r => r.id === String(id));
   if (!x) throw new Error('找不到這個項目');
+  if (!canHw(who) && x.to !== who.key) throw new Error('只有導師、幹部和收件人可以提醒');
   const cache = CacheService.getScriptCache(), ck = 'hw:remind:' + x.id;
   if (cache.get(ck)) throw new Error('10 分鐘內已經提醒過了，請稍後再發');
-  const late = Date.now() > x.end, when = Utilities.formatDate(new Date(x.end), CONFIG.TIMEZONE, 'MM/dd HH:mm');
+  const deadline = x.closedAt ? Math.min(x.end,x.closedAt) : x.end;
+  const late = Date.now() > deadline, when = Utilities.formatDate(new Date(deadline), CONFIG.TIMEZONE, 'MM/dd HH:mm');
   const miss = hwTargets(x.target, null, x.list).filter(k => !x.done[k]);
   if (!miss.length) throw new Error('大家都交了，不用提醒');
   const from = who.teacher ? '導師' : who.key;
@@ -2673,10 +2720,11 @@ function saveDeco(who, layers) {
 function getSeats() {
   const sh = getSS().getSheetByName(SHEET_SEATS);
   const seats = {};
+  const ignored = ignoredStudents();
   if (!sh || sh.getLastRow() < 2) return seats;
   sh.getRange(2, 1, sh.getLastRow() - 1, 4).getDisplayValues().forEach(r => {
     const id = String(r[0]).trim(), k = String(r[3]).trim();
-    if (id && k) seats[id] = k;
+    if (id && k && !ignored.has(k)) seats[id] = k;
   });
   return seats;
 }
@@ -2686,6 +2734,14 @@ function saveSeats(seats) {
 function writeSeats(seats) {
   {
     const sh = getSheet(SHEET_SEATS, HEAD_SEATS);
+    const ignored = ignoredStudents();
+    if (ignored.size && sh.getLastRow() > 1) {
+      seats = {...seats};
+      sh.getRange(2,1,sh.getLastRow()-1,4).getDisplayValues().forEach(row => {
+        const key = String(row[3]).trim();
+        if (ignored.has(key) && !seats[row[0]] && !Object.values(seats).includes(key)) seats[row[0]] = key;
+      });
+    }
     const ids = Object.keys(seats).filter(id => /^\d+-\d+$/.test(id) && seats[id]);
     ids.sort((a, b) => { const x = a.split('-').map(Number), y = b.split('-').map(Number); return x[0] - y[0] || x[1] - y[1]; });
     const rows = ids.map(id => { const p = id.split('-'); return [id, '第' + p[0] + '排', '第' + p[1] + '個', String(seats[id])]; });
@@ -3166,9 +3222,9 @@ function cleanBonusTick() {
 }
 /** 掃地檢查：某一天請假的同學（給檢查的人；只有假別和節次，沒有說明和假卡）→ { 同學: ['病假 第1節～第4節', …] } */
 function cleanLeaves(date) {
-  const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {};
+  const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {}, ignored = ignoredStudents();
   leaveRows().forEach(x => {
-    if (x.status === '已取消' || !x.key || x.from > d || x.to < d) return;
+    if (ignored.has(x.key) || x.status === '已取消' || !x.key || x.from > d || x.to < d) return;
     const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? PERIOD(x.fromP)
       : (x.from === d ? PERIOD(x.fromP) : '早上') + '～' + (x.to === d ? PERIOD(x.toP) : '放學');
     (out[x.key] = out[x.key] || []).push(x.type + ' ' + when);
@@ -3977,68 +4033,104 @@ const leaveText = x => x.type + '：' + x.from.slice(5) + ' ' + PERIOD(x.fromP) 
 // 公假：線下流程是公差單（填寫公差單 → 導師簽名 → 教官簽名）
 const leaveDoc = x => (x && x.type === '公假' ? '公差單' : '假卡');
 const leaveFlow = x => (x && x.type === '公假' ? '填寫公差單 → 導師簽名 → 教官簽名' : '家長簽名 → 導師簽名 → 教官室等處室');
+function leaveCardDeadline(item, records) {
+  const absences = records.filter(row => row.key === item.key && row.status !== '已取消');
+  let remaining = Number(CONFIG.LEAVE_LATE_DAYS) || 3;
+  let day = item.to;
+  if (!/^\d{4}\/\d{2}\/\d{2}$/.test(day)) return 0;
+  while (remaining > 0) {
+    day = dutyDateAdd(day, 1);
+    if (!dutySchoolDay(day)) continue;
+    const periods = new Set();
+    for (const row of absences) {
+      if (row.from > day || row.to < day) continue;
+      const start = row.from === day ? row.fromP : 1;
+      const end = row.to === day ? row.toP : 7;
+      for (let period = Math.max(1, start); period <= end; period++) periods.add(period);
+    }
+    if (periods.size < 7) remaining--;
+  }
+  return Utilities.parseDate(dutyDateAdd(day, 1), CONFIG.TIMEZONE, 'yyyy/MM/dd').getTime();
+}
+
+function assertLeaveAvailable(records, item, exceptId) {
+  const from = item.from + ':' + item.fromP, to = item.to + ':' + item.toP;
+  if (records.some(row => row.key === item.key && row.id !== exceptId && row.status !== '已取消' &&
+    row.from + ':' + row.fromP <= to && row.to + ':' + row.toP >= from)) {
+    throw new Error('這位同學在所選日期與節次已有請假或曠課紀錄');
+  }
+}
+
 function leaveTick() {
   const props = PropertiesService.getScriptProperties(), K = 'LEAVE_LATE_SENT';
-  const sent = JSON.parse(props.getProperty(K) || '[]'), lim = (Number(CONFIG.LEAVE_LATE_DAYS) || 3) * 864e5, now = Date.now();
-  const due = leaveRows().filter(x => x.type !== '公假' && (x.status === '已登記' || x.status === '退回' || x.status === '假卡上傳錯誤') && x.t && !x.cardT && now - x.t >= lim && sent.indexOf(x.id) < 0);
+  const sent = JSON.parse(props.getProperty(K) || '[]'), records = leaveRows(), ignored = ignoredStudents(), now = Date.now();
+  const due = records.filter(x => !ignored.has(x.key) && x.type !== '曠課' && x.type !== '公假' && (x.status === '已登記' || x.status === '退回' || x.status === '假卡上傳錯誤') && x.t && !x.cardT && leaveCardDeadline(x, records) > 0 && now > leaveCardDeadline(x, records) && sent.indexOf(x.id) < 0);
   if (!due.length) return;
   const per = Number(CONFIG.LEAVE_LATE_PER) || 0.1, days = Number(CONFIG.LEAVE_LATE_DAYS) || 3;
-  botMail(due.map(x => [x.key, '⚠️ 你的請假已經登記超過 ' + days + ' 天，還沒有上傳' + leaveDoc(x) + '！\n' + leaveText(x) + '\n請盡快跑完簽核流程（' + leaveFlow(x) + '），把簽好的' + leaveDoc(x) + '拍照上傳。\n從現在起每多一天扣 ' + per + ' 分，上傳' + leaveDoc(x) + '就停止。\n' + CONFIG.SITE_URL + '#tab=leave'])
+  botMail(due.map(x => [x.key, '⚠️ 你的請假已超過返校後 ' + days + ' 個上課日，還沒有上傳' + leaveDoc(x) + '！\n' + leaveText(x) + '\n請盡快跑完簽核流程（' + leaveFlow(x) + '），把簽好的' + leaveDoc(x) + '拍照上傳。\n從現在起每多一天扣 ' + per + ' 分，上傳' + leaveDoc(x) + '就停止。\n' + CONFIG.SITE_URL + '#tab=leave'])
     , LEAVE_BOT);
   props.setProperty(K, JSON.stringify(sent.concat(due.map(x => x.id)).slice(-300)));
 }
 /** 請假逾期扣分：登記滿 LEAVE_LATE_DAYS 天後，每一天（不滿一天算一天）扣 LEAVE_LATE_PER 分，到上傳假卡為止 */
 function leaveLatePenalties(rst) {
-  const lim = (Number(CONFIG.LEAVE_LATE_DAYS) || 3) * 864e5, per = Number(CONFIG.LEAVE_LATE_PER) || 0.1, now = Date.now(), out = [];
-  leaveRows().forEach(x => {
-    if (!x.t || x.t < (rst || 0) || x.type === '公假' || x.type === '曠課') return;   // 公假的公差單是選填，不扣分
+  const records = leaveRows(), ignored = ignoredStudents(), per = Number(CONFIG.LEAVE_LATE_PER) || 0.1, now = Date.now(), out = [];
+  records.forEach(x => {
+    if (ignored.has(x.key) || !x.t || x.t < (rst || 0) || x.type === '公假' || x.type === '曠課') return;   // 公假的公差單是選填，不扣分
     // 已取消：導師取消的不扣；同學自己取消的，逾期的部分照算（算到取消那一刻），不能用「取消再重新請假」躲掉扣分
     if (x.status === '已取消' && x.cancelBy !== '本人') return;
     const stop = x.cardT || ((x.status === '已登記' || x.status === '退回' || x.status === '假卡上傳錯誤') ? now : x.status === '已取消' ? x.upd : 0);   // 導師直接確認、沒有假卡的：不扣
     if (!stop) return;
-    const days = Math.ceil((stop - x.t - lim) / 864e5);
+    const deadline = leaveCardDeadline(x, records);
+    if (!deadline) return;
+    const days = Math.ceil((stop - deadline) / 864e5);
     if (days <= 0) return;
-    out.push({ key: x.key, days: days, p: -Math.round(days * per * 100) / 100, t: x.t + lim, text: leaveText(x) + (x.status === '已取消' ? '，本人已取消' : ''), done: !!x.cardT });
+    out.push({ key: x.key, days: days, p: -Math.round(days * per * 100) / 100, t: deadline, text: leaveText(x) + (x.status === '已取消' ? '，本人已取消' : ''), done: !!x.cardT });
   });
   return out;
 }
 function getLeave(who) {
   try { leaveTick(); } catch (e) { Logger.log('請假逾期提醒失敗：' + e); }
-  const all = leaveRows().filter(x => x.status !== '已取消')
+  const records = leaveRows(), ignored = ignoredStudents();
+  const all = records.filter(x => !ignored.has(x.key) && x.status !== '已取消')
     .sort((a, b) => (b.from + b.fromP).localeCompare(a.from + a.fromP) || b.t - a.t);
   // 班長、副班長：看得到全班的總表（誰、哪天、假別、進度），但看不到別人的說明和假卡照片
   const monitor = !who.teacher && isMonitor(who.key);
   const rows = who.teacher ? all.map(leavePub)
     : monitor ? all.map(x => (x.key === who.key ? leavePub(x) : Object.assign(leavePub(x), { note: '', cards: [], nCards: x.cards.length, other: true })))
     : all.filter(x => x.key === who.key).map(leavePub);
+  rows.forEach(row => { row.cardDue = ['公假','曠課'].includes(row.type) ? 0 : leaveCardDeadline(row, records); });
   return { ok: true, rows: rows, me: who.teacher ? '' : who.key,
     types: LEAVE_TYPES, rules: PropertiesService.getScriptProperties().getProperty('LEAVE_RULES') || '', teacher: !!who.teacher, monitor: monitor };
 }
 function addLeave(who, r) {
-  if (who.teacher && Array.isArray(r.keys) && r.keys.length) {   // 導師一次幫很多位同學登記（例如公假）
-    const keys = r.keys.map(String).filter((k, i, a) => a.indexOf(k) === i);
-    keys.forEach(k => addLeaveOne(who, Object.assign({}, r, { key: k })));
-    return getLeave(who);
-  }
-  addLeaveOne(who, r);
+  const keys = who.teacher && Array.isArray(r.keys) && r.keys.length ? [...new Set(r.keys.map(String))] : [who.teacher ? String(r.key || '') : who.key];
+  const students = getStudents().students;
+  const entries = keys.map(key => prepareLeave(key, r, students));
+  withLock(() => {
+    const records = leaveRows();
+    entries.forEach(entry => assertLeaveAvailable(records, entry));
+    const sheet = leaveSheet(), now = new Date(), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
+    const rows = entries.map(x => [Utilities.getUuid().slice(0,8), now, x.key, x.type, x.from, x.fromP, x.to, x.toP, x.note, '已登記', '', '', by, now, '', '']);
+    sheet.getRange(sheet.getLastRow()+1,1,rows.length,HEAD_LEAVE.length).setValues(rows);
+  });
+  entries.forEach(entry => notifyNewLeave(who, entry));
   return getLeave(who);
 }
-function addLeaveOne(who, r) {
-  const key = who.teacher ? String(r.key || '') : who.key;
-  if (getStudents().students.indexOf(key) < 0) throw new Error(who.teacher ? '請選擇同學' : '找不到你的名字');
+
+function prepareLeave(key, r, students) {
+  if (!students.includes(key)) throw new Error('請選擇仍參與班務的同學');
   const type = String(r.type || '');
   if (LEAVE_TYPES.indexOf(type) < 0) throw new Error('請選擇假別');
   const okDate = s => /^\d{4}\/\d\d\/\d\d$/.test(s);
   const from = String(r.from || ''), to = String(r.to || from);
-  const fromP = Math.max(0, Math.min(7, Number(r.fromP) || 0)), toP = Math.max(0, Math.min(7, Number(r.toP) || 0));   // 早自習＝0，第 1～7 節（沒有第 8 節）
+  const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));   // 早自習＝0，第 1～7 節（沒有第 8 節）
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
-  const note = String(r.note || '').trim().slice(0, 200), id = Utilities.getUuid().slice(0, 8), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
-  withLock(() => {
-    const sh = leaveSheet();
-    sh.getRange(sh.getLastRow() + 1, 1, 1, HEAD_LEAVE.length).setValues([[id, new Date(), key, type, from, fromP, to, toP, note, '已登記', '', '', by, new Date(), '', '']]);
-  });
-  const x = { type: type, from: from, fromP: fromP, to: to, toP: toP };
+  return {key,type,from,fromP,to,toP,note:String(r.note || '').trim().slice(0,200)};
+}
+
+function notifyNewLeave(who, x) {
+  const {key,type,note} = x;
   if (!who.teacher) botMail([[CONFIG.TEACHER_NAME, '📝 ' + key + ' 登記了請假\n' + leaveText(x) + (note ? '\n說明：' + note : '') + (type === '公假' ? '\n（公差單照片是選填；簽完後就可以在「請假」總表確認）\n' : '\n（簽好的' + leaveDoc(x) + '上傳後，就可以在「請假」總表確認）\n') + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   else botMail([[key, '📝 導師幫你登記了' + (type === '公假' ? '公假' : '請假') + '\n' + leaveText(x) + '\n' + (type === '公假' ? '請記得填寫公差單 → 導師簽名 → 教官簽名（公差單照片可以選擇上傳，不一定要）。' : '請記得跑完流程（' + leaveFlow(x) + '），簽完後在 App 上傳' + leaveDoc(x) + '照片。') + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
 }
@@ -4110,7 +4202,7 @@ function setLeaveStatus(who, id, status, reply, quiet) {
       leaveSheet().getRange(x.row, 15).clearContent();
     }
     const sh = leaveSheet(); sh.getRange(x.row, 10).setValue(status); sh.getRange(x.row, 12).setValue(reply); sh.getRange(x.row, 14).setValue(new Date()); });
-  botMail([[x.key, (status === '已確認' ? '✅ 導師已經確認你的請假\n' : status === '假卡上傳錯誤' ? '❌ 假卡上傳錯誤：另扣 0.3 分，原上傳不算完成；補算登記滿 3 天後的逾期扣分，並持續扣到重新上傳正確假卡。\n' : '↩ 導師退回了你的請假，請依說明處理後再上傳\n') + leaveText(x) + (reply ? '\n導師說明：' + reply : '') + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
+  botMail([[x.key, (status === '已確認' ? '✅ 導師已經確認你的請假\n' : status === '假卡上傳錯誤' ? '❌ 假卡上傳錯誤：另扣 0.3 分，原上傳不算完成；補算返校後三個上課日以後的逾期扣分，並持續扣到重新上傳正確假卡。\n' : '↩ 導師退回了你的請假，請依說明處理後再上傳\n') + leaveText(x) + (reply ? '\n導師說明：' + reply : '') + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   return quiet ? null : getLeave(who);
 }
 /** 導師發飛鴿傳書提醒同學：跑完簽核後上傳假卡照片 */
@@ -4125,19 +4217,26 @@ function remindLeaveCard(who, id) {
 /** 修改請假（假別、日期、節次、說明）：同學在導師確認前可以改自己的；導師隨時可以改（會通知同學） */
 function editLeave(who, id, r) {
   const x = leaveRows().find(y => y.id === id);
+  if (x?.type === '曠課' && !who.teacher) throw new Error('只有導師可以更改曠課假別');
   if (!x || (!who.teacher && x.key !== who.key)) throw new Error('找不到這筆請假');
   if (!who.teacher && x.status === '已確認') throw new Error('導師已經確認了，要修改請直接跟導師說');
   const type = String(r.type || '');
   if (LEAVE_TYPES.indexOf(type) < 0) throw new Error('請選擇假別');
   const okDate = s => /^\d{4}\/\d\d\/\d\d$/.test(s);
   const from = String(r.from || ''), to = String(r.to || from);
-  const fromP = Math.max(0, Math.min(7, Number(r.fromP) || 0)), toP = Math.max(0, Math.min(7, Number(r.toP) || 0));
+  const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
   const note = String(r.note || '').trim().slice(0, 200);
   withLock(() => {
     const sh = leaveSheet();
-    sh.getRange(x.row, 4, 1, 6).setValues([[type, from, fromP, to, toP, note]]);
+    const records = leaveRows(), current = records.find(y => y.id === id);
+    if (!current || current.status === '已取消' || (!who.teacher && (current.type === '曠課' || current.status === '已確認'))) throw new Error('這筆紀錄已變更，請重新讀取');
+    assertLeaveAvailable(records, {key:x.key,from,to,fromP,toP}, id);
+    if (current.type === '曠課') {
+      sh.getRange(x.row, 4, 1, 9).setValues([[type,from,fromP,to,toP,note,'已登記','','']]);
+      controlAudit(who, '曠課改為請假', x.key, type + ' ' + from + ' ～ ' + to);
+    } else sh.getRange(x.row, 4, 1, 6).setValues([[type, from, fromP, to, toP, note]]);
     sh.getRange(x.row, 14).setValue(new Date());
   });
   const y = { type: type, from: from, fromP: fromP, to: to, toP: toP };
@@ -5013,9 +5112,36 @@ const controlSave = (key, value) => { const p=controlProps(), text=JSON.stringif
 function controlAudit(who, action, target, detail) {
   getSheet('管理操作紀錄', ['時間', '操作人', '動作', '對象', '內容']).appendRow([new Date(), who.teacher ? CONFIG.TEACHER_NAME : who.key, action, target, String(detail || '')]);
 }
+function ignoredStudents() { return new Set(controlRead('IGNORED_STUDENTS', [])); }
+
+function manageIgnoredStudents(who, command) {
+  if (!who.teacher) throw new Error('只有導師可以設定暫停參與班務');
+  const students = getStudents(true).students;
+  if (command.act === 'setIgnoredStudent') withLock(() => {
+    const key = String(command.key || '');
+    if (!students.includes(key)) throw new Error('找不到這位同學');
+    const ignored = ignoredStudents();
+    if (command.ignored) ignored.add(key);
+    else ignored.delete(key);
+    controlSave('IGNORED_STUDENTS', [...ignored]);
+    controlAudit(who, command.ignored ? '暫停參與班務' : '恢復參與班務', key, '');
+  });
+  return {ok:true, students, ignored:[...ignoredStudents()]};
+}
+
+function skipIgnoredWorkTurns(state) {
+  const ignored = ignoredStudents();
+  while (state.open && state.turn < state.order.length && ignored.has(state.order[state.turn])) state.turn++;
+  if (state.open && state.turn >= state.order.length) {
+    state.open = false;
+    state.pendingSync = true;
+  }
+}
+
 function classControl(who, c) {
   if (who.role === 'G') throw new Error('請使用班級帳號');
   switch (c.act) {
+    case 'ignoredStudents': case 'setIgnoredStudent': return manageIgnoredStudents(who,c);
     case 'itemsRemove': return adminRemoveItem(who, c);
     case 'absence': return recordAbsence(who, c);
     case 'absences':
@@ -5046,7 +5172,7 @@ function recordAbsence(who, c) {
   const a = c.fromP == null ? 0 : Number(c.fromP), b = c.toP == null ? 7 : Number(c.toP);
   if (!Number.isInteger(a) || !Number.isInteger(b) || a < 0 || b > 7 || b < a) throw new Error('請確認曠課節次（早自習為 0，第 1～7 節）');
   withLock(() => {
-    if (leaveRows().some(x => x.key === key && x.type === '曠課' && x.from === date && x.fromP === a && x.toP === b && x.status !== '已取消')) throw new Error('這段曠課已登記');
+    assertLeaveAvailable(leaveRows(), {key,from:date,to:date,fromP:a,toP:b});
     const now = new Date(), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
     leaveSheet().appendRow([Utilities.getUuid().slice(0, 8), now, key, '曠課', date, a, date, b, String(c.note || '').slice(0, 200), '已確認', '', '曠課登記（不需假卡）', by, now, '', '']);
     controlAudit(who, '登記曠課', key, date + ' 第' + a + '～' + b + '節');
@@ -5064,10 +5190,10 @@ function dutyTickV2() {
     const assign = (d, row, useRepeat = false) => {
       const away = cleanLeaves(d).leaves, list = row.list || [];
       // 今日排好後才登記的請假／曠課，也要補位。
-      row.list = list.filter(k => { if (away[k]) { hold(k, d, away[k].join('、')); return false; } return true; });
+      row.list = list.filter(k => { if (!all.includes(k)) return false; if (away[k]) { hold(k, d, away[k].join('、')); return false; } return true; });
       for (const dept of ['多', '料']) {
         const pool = all.filter(k => k.startsWith(dept)).sort(dutyStudentOrder);
-        const candidates = useRepeat ? s.repeat.filter(k => k.startsWith(dept)) : [];
+        const candidates = useRepeat ? s.repeat.filter(k => all.includes(k) && k.startsWith(dept)) : [];
         s.repeat = s.repeat.filter(k => !candidates.includes(k));
         for (const k of candidates) {
           if (away[k]) { hold(k, d, away[k].join('、')); continue; }
@@ -5104,7 +5230,7 @@ function dutyTickV2() {
 }
 function dutyStateV2(who) {
   const s = dutyTickV2(), date = ymd(new Date()), today = s.days[date] || { date, list: [], status: {}, by: '非上課日' };
-  return { ok: true, today, hold: s.hold.filter(x => !x.done && x.expires >= date), history: s.days, canEdit: canControl(who), repeat: s.repeat };
+  return { ok: true, today, hold: s.hold.filter(x => !ignoredStudents().has(x.key) && !x.done && x.expires >= date), history: s.days, canEdit: canControl(who), repeat: s.repeat };
 }
 function dutyChangeV2(who, c) {
   if (!canControl(who)) throw new Error('只有導師或幹部可調整值日生');
@@ -5220,7 +5346,12 @@ function workCapacityError(defs,count) {
 }
 function workPickView(who) {
   const s=controlRead('WORK_PICK',{open:false,order:[],turn:0,picks:{}});
-  return {ok:true,...s,capacity:workCapacity(workDefinitions(),getStudents().students.length,workFixedKeys().length),defs:workDefinitions(),teacher:!!who.teacher,myTurn:!!(s.open&&s.order[s.turn]===who.key)};
+  skipIgnoredWorkTurns(s);
+  const ignored = ignoredStudents();
+  const order = s.order.filter(key => !ignored.has(key));
+  const turn = s.order.slice(0,s.turn).filter(key => !ignored.has(key)).length;
+  const picks = Object.fromEntries(Object.entries(s.picks || {}).filter(([key]) => !ignored.has(key)));
+  return {ok:true,...s,order,turn,picks,capacity:workCapacity(workDefinitions(),getStudents().students.length,workFixedKeys().length),defs:workDefinitions(),teacher:!!who.teacher,myTurn:!!(s.open&&s.order[s.turn]===who.key)};
 }
 function workPickStart(who,c) {
   if(!who.teacher)throw new Error('只有導師可以開放工作選填');
@@ -5242,10 +5373,12 @@ function workPickStart(who,c) {
 function workPickChoose(who,c) {
   withLock(()=>{
     const s=controlRead('WORK_PICK',{}),defs=workDefinitions(),def=defs.find(d=>d.id===c.id);
+    skipIgnoredWorkTurns(s);
     if(!s.open||(!who.teacher&&s.order[s.turn]!==who.key))throw new Error('還沒輪到你選工作');
     const k=s.order[s.turn];if(!k||!def||!def.cap)throw new Error('這個工作不開放選填');
     if(Object.values(s.picks).filter(id=>id===c.id).length>=def.cap)throw new Error('這個掃區人數已滿');
-    s.picks[k]=c.id;s.turn++;if(s.turn>=s.order.length)s.open=false;
+    s.picks[k]=c.id;s.turn++;
+    skipIgnoredWorkTurns(s);
     if (!s.open || s.appliedAt) s.pendingSync = true;
     controlSave('WORK_PICK', s);
     controlAudit(who, '選取工作', k, def.name);
@@ -5268,6 +5401,7 @@ function workPickApply(who, command) {
 }
 
 function syncWorkPicks(state, defs) {
+  const ignored = ignoredStudents();
   const fixed = state.fixed || workFixedKeys()[0];
   if (!fixed) throw new Error('請先指定一位固定的環保股長，再同步工作分配。');
   for (const area of ['in','out']) {
@@ -5277,11 +5411,11 @@ function syncWorkPicks(state, defs) {
     const rows = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow()-1, 4).getValues() : [];
     const updates = defs.filter(def => def.id.startsWith(area+':')).map(def => {
       const id = def.id.split(':')[1];
-      const names = Object.keys(state.picks).filter(key => key !== fixed && state.picks[key] === def.id);
+      const names = Object.keys(state.picks).filter(key => !ignored.has(key) && key !== fixed && state.picks[key] === def.id);
       if (!id.startsWith('I')) extra[id] = names;
       return {id, label:def.name, names};
     });
-    if (area === 'in') updates.push({id:'I1',label:'環保股長',names:[fixed]});
+    if (area === 'in') updates.push({id:'I1',label:'環保股長',names:ignored.has(fixed) ? [] : [fixed]});
     for (const {id,label,names} of updates) {
       const index = rows.findIndex(row => String(row[0]).trim() === id);
       const values = [names[0] || '', names[1] || ''];

@@ -60,16 +60,16 @@ test('invalid card resumes full overdue period, extra -0.3 only once per upload'
   assert.equal(t.c.leaveLatePenalties(0).length,0);
   t.c.setLeaveStatus({teacher:true},'leave1','假卡上傳錯誤','重新上傳');
   assert.equal(sh.rows[1][14],'');
-  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.5);
+  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.3);
   t.c.setLeaveStatus({teacher:true},'leave1','假卡上傳錯誤','重新上傳');
   assert.equal(t.sheets['加扣分紀錄'].rows.length,2);
   assert.equal(t.sheets['加扣分紀錄'].rows[1][2],-0.3);
   sh.rows[1][14]=new t.Date(); sh.rows[1][9]='已上傳假卡';
   t.setTime('2026-10-25T08:00:00Z');
-  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.5);
+  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.3);
   t.c.setLeaveStatus({teacher:true},'leave1','假卡上傳錯誤','再次錯誤');
   assert.equal(t.sheets['加扣分紀錄'].rows.length,3);
-  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.7);
+  assert.equal(t.c.leaveLatePenalties(0)[0].p,-0.5);
 });
 test('students cannot invalidate cards; unuploaded card cannot be penalized',()=>{
   const t=setup(), sh=seedLeave(t);
@@ -248,7 +248,7 @@ test('cadres can register absence with author and time; ordinary students cannot
   t.c.recordAbsence({key:'cadre'},{key:'student',date:'2026/11/02',fromP:1,toP:7});
   const row=t.c.leaveRows()[0];assert.equal(row.type,'曠課');assert.equal(row.by,'cadre');assert.ok(row.t>0);
   assert.equal(t.c.cleanLeaves('2026/11/02').leaves.student.length,1);
-  assert.throws(()=>t.c.recordAbsence({key:'cadre'},{key:'student',date:'2026/11/02',fromP:1,toP:7}),/已登記/);
+  assert.throws(()=>t.c.recordAbsence({key:'cadre'},{key:'student',date:'2026/11/02',fromP:1,toP:7}),/已有/);
 });
 test('teacher removal reduces actual free-card inventory without charging or refunding coins',()=>{
   const t=setup();t.c.shopState=()=>({ok:true});t.c.adminItemList=()=>[{key:'student',items:[{type:'card',id:'煙火',name:'煙火',n:2}]}];
@@ -467,4 +467,39 @@ test('guest portrait response succeeds independently of optional classroom effec
  t.c.decoMap=()=>{throw Error('optional effect unavailable');};
  const result=t.c.getFaces({},true);assert.equal(result.ok,true);assert.deepEqual(Object.keys(result.faces),[]);
  assert.throws(()=>t.c.getFaces({}),/optional effect/);
+});
+
+test('leave rejects overlapping periods across dates and lets only the teacher convert absence',()=>{
+  const t=setup();
+  t.c.recordAbsence({key:'cadre'},{key:'student',date:'2026/10/22',fromP:2,toP:4});
+  const absence=t.c.leaveRows()[0];
+  const row={type:'病假',from:'2026/10/21',fromP:7,to:'2026/10/22',toP:2};
+  assert.throws(()=>t.c.addLeave({key:'student'},row),/已有請假或曠課/);
+  assert.throws(()=>t.c.editLeave({key:'student'},absence.id,row),/只有導師/);
+  t.c.editLeave({teacher:true},absence.id,row);
+  assert.equal(t.c.leaveRows()[0].type,'病假');
+  assert.equal(t.c.leaveRows()[0].status,'已登記');
+  assert.equal(t.c.leaveRows()[0].by,'cadre');
+  t.c.addLeave({key:'student'},{...row,from:'2026/10/22',fromP:3,toP:4});
+  assert.throws(()=>t.c.editLeave({teacher:true},absence.id,{...row,toP:3}),/已有請假或曠課/);
+});
+
+test('leave deadline skips weekends and registered whole-day absences',()=>{
+  const t=setup(), item={key:'student',to:'2026/11/13'};
+  const absent={key:'student',from:'2026/11/16',to:'2026/11/16',fromP:1,toP:7,status:'已確認'};
+  assert.equal(t.c.leaveCardDeadline(item,[]),Date.parse('2026-11-19T00:00:00+08:00'));
+  assert.equal(t.c.leaveCardDeadline(item,[absent]),Date.parse('2026-11-20T00:00:00+08:00'));
+});
+
+test('collector can close once, teacher can reassign, and only post-close penalties are doubled',()=>{
+  const t=setup('2026-10-23T08:00:00Z');
+  const sh=t.eval('hwSheet()');
+  sh.appendRow(['hw','作業','導師',new t.Date('2026-10-20T08:00:00Z'),new t.Date('2026-10-22T08:00:00Z'),'custom','','{}',new t.Date(),'','cadre','["student"]','']);
+  assert.throws(()=>t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true}),/收件/);
+  assert.throws(()=>t.c.homeworkCollection({key:'cadre'}, {id:'hw',to:'helper'}),/只有導師/);
+  t.c.homeworkCollection({teacher:true}, {id:'hw',to:'helper'});
+  t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true});
+  t.setTime('2026-10-24T08:00:00Z');
+  t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true});
+  assert.equal(t.c.hwLatePenalties(0)[0].p,-0.6);
 });

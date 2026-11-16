@@ -2194,6 +2194,7 @@
     h += `<div class="actions"><button type="button" class="btn wide" data-act="lock">🔒 登出</button></div>`;
     // 導師：任課老師登入碼（存在雲端的設定裡，重新貼上 Code.gs 也不會不見）
     if (isTeacher()) {
+      h += '<h3>暫停參與班務</h3><p class="muted small">暫停後會從班務名單排除，原有紀錄可保留。你可隨時恢復。</p><div id="ignoredStudents">讀取中…</div>';
       h += `<h3>任課老師登入碼</h3><p class="muted small" style="margin:0">任課老師要輸入這組碼才能登入（只能抽籤、看座位表）。留空＝不用碼，任何人都能進入。</p>
         <div class="guest-code"><input type="text" id="guestCode" maxlength="30" autocomplete="off" placeholder="讀取中…" disabled>
         <button type="button" class="btn btn--primary" data-act="guestCode" disabled>儲存</button></div>`;
@@ -2208,6 +2209,7 @@
     }
     openSheet({ kind: 'settings' }, h);
     if (isTeacher()) {
+      loadIgnoredStudents();
       api('getGuestCode').then(r => {
         const i = $('#guestCode');
         if (!i) return;
@@ -2216,8 +2218,33 @@
       }).catch(e => { const i = $('#guestCode'); if (i) i.placeholder = '讀不到：' + e.message; });
     }
   }
+  async function loadIgnoredStudents() {
+    const root = $('#ignoredStudents');
+    if (!root) return;
+    try {
+      const result = await api('classControl', {command:{act:'ignoredStudents'}});
+      if (!root.isConnected) return;
+      const ignored = new Set(result.ignored || []);
+      root.innerHTML = `<label>選擇學生<select id="ignoredStudentKey"><option value="">請選擇</option>${result.students.filter(key => !ignored.has(key)).map(key => `<option value="${esc(key)}">${esc(key)}</option>`).join('')}</select></label>
+        <button class="btn" data-act="ignoreStudent">暫停參與</button>
+        ${[...ignored].map(key => `<p>${esc(key)} <button class="btn" data-act="restoreStudent" data-key="${esc(key)}">恢復參與</button></p>`).join('')}`;
+    } catch (error) { root.textContent = error.message; }
+  }
   $('#settingsBtn').addEventListener('click', openSettings);
   sheetHandlers.settings = async (act, b) => {
+    if (act === 'ignoreStudent' || act === 'restoreStudent') {
+      const ignored = act === 'ignoreStudent', key = ignored ? $('#ignoredStudentKey').value : b.dataset.key;
+      if (!key) return toast('請選擇學生');
+      if (!await ask(`${ignored ? '暫停' : '恢復'} ${key} 參與班務？`, '確認')) return;
+      b.disabled = true;
+      try {
+        await api('classControl', {command:{act:'setIgnoredStudent', key, ignored}});
+        await Promise.all([loadIgnoredStudents(),loadStudents(),syncRoster()]);
+        showTab(ui.tab);
+      } catch (error) { toast(error.message); }
+      finally { b.disabled = false; }
+      return;
+    }
     if (act === 'syncNow') { flush(); retryPhotos(); toast(syncText()); return; }
     if (act === 'guestCode') {
       const code = $('#guestCode').value.trim();
@@ -2631,7 +2658,6 @@
     openSheet, closeSheet, sheetHead, sheetHandlers, changeHandlers, sheetMode: () => sheetMode, sheetBody,
     simulateUser: SIM ? name => { setUser(name); ui.tab = SIM; saveUi(); location.reload(); } : null,
     tabHooks, showTab, currentTab: () => ui.tab, started: () => started,
-    reloadWorkRoster: () => syncRoster(),
     prefetch: {}, addPrefetch(tab, fn) { (App.prefetch[tab] ||= []).push(fn); },
     on(ev, fn) { (listeners[ev] ||= []).push(fn); },
     emit(ev, ...a) { (listeners[ev] || []).forEach(fn => fn(...a)); },

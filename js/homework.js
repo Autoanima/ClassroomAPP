@@ -8,14 +8,19 @@
   const TARGET = { all: '全班', data: '資料科', mm: '多媒科', custom: '指定同學' };
   // 逾期扣分：超過截止沒交，每一天（不滿一天算一天）扣 0.2 分；交了就停止
   const LATE_PER = 0.2;
-  const lateDays = (x, doneAt) => { const stop = doneAt || Date.now(); return stop > x.end ? Math.ceil((stop - x.end) / 864e5) : 0; };
-  const minus = d => `−${Math.round(d * LATE_PER * 100) / 100}`;
+  const deadline = x => x.closedAt ? Math.min(x.end,x.closedAt) : x.end;
+  const lateDays = (x, doneAt) => { const stop = doneAt || Date.now(); return stop > deadline(x) ? Math.ceil((stop - deadline(x)) / 864e5) : 0; };
+  const minus = (x, doneAt = Date.now()) => {
+    const regular = Math.max(0, Math.ceil((Math.min(doneAt,x.closedAt || doneAt)-deadline(x))/864e5));
+    const doubled = x.closedAt ? Math.max(0,Math.ceil((doneAt-x.closedAt)/864e5)) : 0;
+    return `−${Math.round((regular+2*doubled)*LATE_PER*100)/100}`;
+  };
   // 還沒交的人（預設收起來；記住哪幾項打開了）
   const openMiss = new Set();
   function missHtml(x, st) {
     const list = x.people.filter(k => !x.done[k]).sort(byKey);
     return `<details class="hw-miss" data-miss="${esc(x.id)}"${openMiss.has(x.id) ? ' open' : ''}><summary>👀 看還沒交的人（${list.length}）</summary>
-      <div class="hw-miss-list">${list.map(k => `<span class="hw-mchip${st === 'late' ? ' late' : ''}">${esc(nm(k))}${st === 'late' ? `<small>逾期${lateDays(x)}天 ${minus(lateDays(x))}</small>` : ''}</span>`).join('')}</div></details>`;
+      <div class="hw-miss-list">${list.map(k => `<span class="hw-mchip${st === 'late' ? ' late' : ''}">${esc(nm(k))}${st === 'late' ? `<small>逾期${lateDays(x)}天 ${minus(x)}</small>` : ''}</span>`).join('')}</div></details>`;
   }
   const targetText = x => (x.target === 'custom' ? `指定 ${x.total ?? (x.list || []).length} 人` : TARGET[x.target] || '全班');
   let H = null, hAt = 0;
@@ -27,9 +32,9 @@
   const WK = '日一二三四五六';
   const fmt = t => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}（${WK[d.getDay()]}）${A.pad2(d.getHours())}:${A.pad2(d.getMinutes())}`; };
   const left = ms => { const m = Math.round(Math.abs(ms) / 60e3), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} 天 ${h} 小時` : h ? `${h} 小時 ${m % 60} 分` : `${m % 60} 分鐘`; };
-  const stage = x => (Date.now() < x.start ? 'wait' : Date.now() <= x.end ? 'open' : 'late');
+  const stage = x => (x.closedAt ? 'late' : Date.now() < x.start ? 'wait' : Date.now() <= x.end ? 'open' : 'late');
   const STAGE = { wait: ['尚未開始', 'wait'], open: ['收件中', 'open'], late: ['已截止', 'late'] };
-  const remain = x => (stage(x) === 'wait' ? `${left(x.start - Date.now())}後開始收` : stage(x) === 'open' ? `還有 ${left(x.end - Date.now())}` : `已截止 ${left(Date.now() - x.end)}`);
+  const remain = x => (x.closedAt ? '已結束收件 ' + fmt(x.closedAt) : stage(x) === 'wait' ? `${left(x.start - Date.now())}後開始收` : stage(x) === 'open' ? `還有 ${left(x.end - Date.now())}` : `已截止 ${left(Date.now() - x.end)}`);
 
   async function load(quiet) {
     try { H = await A.api('getHomework'); hAt = Date.now(); } catch (e) { if (!quiet) toast('繳交資料讀取失敗：' + e.message); }
@@ -38,7 +43,7 @@
 
   // ── 時間軸：每一項一條，從開始到截止；直線＝現在；條裡面的深色＝已交的比例 ──
   const hasMissing = x => x.forMe ? !x.myDone : Number(x.n || 0) < Number(x.total || 0);
-  const trackedHomework = (x, now) => !x.previousTerm && (hasMissing(x) || x.end >= now - 7 * 86400e3);
+  const trackedHomework = (x, now) => !x.previousTerm && !x.closedAt && (hasMissing(x) || x.end >= now - 7 * 86400e3);
   function timelineHtml(items) {
     const now = Date.now();
     const list = items.filter(x => trackedHomework(x, now));
@@ -67,7 +72,7 @@
   }
   function cardHtml(x) {
     if(x.previousTerm)return `<div class="panel hw-card"><b>${esc(x.name)}</b><p class="muted small">前學期項目・新學期已解除扣分，原繳交紀錄保留。已交 ${x.n}／${x.total} 人。</p>${x.people?`<button class="btn" data-hw="open" data-id="${esc(x.id)}">查看原紀錄</button>`:''}</div>`;
-    const st = stage(x), tag = STAGE[st], miss = x.total - x.n;
+    const st = stage(x), tag = x.closedAt ? ['已結束收件','late'] : STAGE[st], miss = x.total - x.n;
     const complete = x.forMe ? !!x.myDone : !miss;
     let h = `<div class="panel hw-card${complete ? ' complete' : ''}" data-st="${complete ? 'done' : st}"><div class="hw-head"><b>${esc(x.name)}</b><span class="hw-tag ${tag[1]}">${tag[0]}</span></div>
       <div class="muted small">${esc(who(x.by))} 建立・${targetText(x)}・${fmt(x.start)} ～ <b>${fmt(x.end)}</b></div>
@@ -75,20 +80,22 @@
       ${x.note ? `<div class="small hw-note">${esc(x.note)}</div>` : ''}
       <div class="hw-remain ${st === 'late' && (x.forMe ? !x.myDone : miss) ? 'hw-red' : ''}">⏰ ${remain(x)}</div>`;
     if (x.forMe) {
-      h += `<div class="hw-me ${x.myDone ? 'ok' : st === 'late' ? 'late' : ''}">${x.myDone ? `✅ 你交了（${fmt(x.myDone)}${x.myDone > x.end ? `・遲交 ${lateDays(x, x.myDone)} 天，扣 ${minus(lateDays(x, x.myDone)).slice(1)} 分` : ''}）` : st === 'late' ? `⚠️ 你已經逾期 ${lateDays(x)} 天還沒交（已扣 ${minus(lateDays(x)).slice(1)} 分），請盡快補交！` : '⏳ 你還沒交'}</div>`;
+      h += `<div class="hw-me ${x.myDone ? 'ok' : st === 'late' ? 'late' : ''}">${x.myDone ? `✅ 你交了（${fmt(x.myDone)}${x.myDone > deadline(x) ? `・遲交 ${lateDays(x, x.myDone)} 天，扣 ${minus(x, x.myDone).slice(1)} 分` : ''}）` : st === 'late' ? `⚠️ 你已經逾期 ${lateDays(x)} 天還沒交（已扣 ${minus(x).slice(1)} 分），請盡快補交！` : '⏳ 你還沒交'}</div>`;
     } else {
       h += `<div class="hw-prog"><span style="width:${x.total ? x.n / x.total * 100 : 0}%"></span></div>
-        <div class="small">已交 <b>${x.n}</b>／${x.total} 人${miss ? `・${st === 'late' ? `<b class="hw-red">逾期未交 ${miss} 人（每人每天 −${LATE_PER}）</b>` : `還沒交 ${miss} 人`}` : '・🎉 全部交齊了'}</div>
+        <div class="small">已交 <b>${x.n}</b>／${x.total} 人${miss ? `・${st === 'late' ? `<b class="hw-red">逾期未交 ${miss} 人（每人每天 −${x.closedAt ? 2*LATE_PER : LATE_PER}）</b>` : `還沒交 ${miss} 人`}` : '・🎉 全部交齊了'}</div>
         ${miss && x.people ? missHtml(x, st) : ''}
         <div class="hw-btns"><button type="button" class="btn btn--primary" data-hw="open" data-id="${esc(x.id)}">✅ 勾選名單</button>
           <button type="button" class="btn" data-hw="line" data-id="${esc(x.id)}">📋 LINE 報表</button>
           <button type="button" class="btn" data-hw="remind" data-id="${esc(x.id)}"${miss ? '' : ' disabled'}>📨 提醒沒交的人</button>
+          ${x.canClose && !x.closedAt ? `<button class="btn" data-hw="closeCollection" data-id="${esc(x.id)}">結束收件</button>` : ''}
+          ${A.isTeacher() ? `<button class="link-btn" data-hw="collector" data-id="${esc(x.id)}">更改收件人</button>` : ''}
           ${x.mine ? `<button type="button" class="link-btn" data-hw="edit" data-id="${esc(x.id)}">✏️ 編輯</button><button type="button" class="link-btn" data-hw="del" data-id="${esc(x.id)}">刪除</button>` : ''}</div>`;
     }
     return h + '</div>';
   }
   function termFooter() {
-    return `<div class="panel hw-term"><h3>📖 繳交扣分與新學期</h3><p>截止後只要仍未繳交，就會持續每天扣 ${LATE_PER} 分（不足一天以一天計），不會因截止超過一週或一個月而停止。補交後停止增加，已產生的遲交扣分仍保留。</p><p>新學期開始時，由導師按「新學期重新計算」：解除既有項目的繳交扣分，舊項目移入前學期紀錄；原繳交紀錄保留。之後新增的項目重新開始計算。此操作只處理繳交功能。</p>${H?.termResetAt?`<p class="muted small">上次重算：${fmt(H.termResetAt)}</p>`:''}${A.isTeacher()?'<button class="btn btn--danger" data-hw="newTerm">新學期重新計算</button>':''}</div>`;
+    return `<div class="panel hw-term"><h3>📖 繳交扣分與新學期</h3><p>截止後只要仍未繳交，就會持續每天扣 ${LATE_PER} 分（不足一天以一天計），不會因截止超過一週或一個月而停止。結束收件後項目移出時間軸，之後以每日 0.4 分計算。補交後停止增加，已產生的遲交扣分仍保留。</p><p>新學期開始時，由導師按「新學期重新計算」：解除既有項目的繳交扣分，舊項目移入前學期紀錄；原繳交紀錄保留。之後新增的項目重新開始計算。此操作只處理繳交功能。</p>${H?.termResetAt?`<p class="muted small">上次重算：${fmt(H.termResetAt)}</p>`:''}${A.isTeacher()?'<button class="btn btn--danger" data-hw="newTerm">新學期重新計算</button>':''}</div>`;
   }
   function render() {
     const root = $('#hwRoot');
@@ -175,8 +182,8 @@
     h += `<div class="hw-tickbar"><b>已交 ${n}／${people.length}</b>${st === 'late' && n < people.length ? `<b class="hw-red">逾期未交 ${people.length - n} 人</b>` : ''}</div>
       <div class="lv-views">${[['all', '全部'], ['no', '還沒交'], ['yes', '已交']].map(([k, t]) => `<button type="button" data-act="hwF" data-v="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>
       <div class="hw-grid">${show.map(k => {
-        const d = isDone(k), t = x.done[k], late = !d && st === 'late', lateDone = !x.previousTerm && d && t && t > x.end;
-        return `<button type="button" class="hw-nm${d ? ' done' : ''}${late ? ' late' : ''}" data-act="hwTog" data-k="${esc(k)}"><b>${esc(A.parseKey(k).name || k)}</b><span>${esc(A.parseKey(k).code || '')}${d ? (lateDone ? `・遲交${lateDays(x, t)}天 ${minus(lateDays(x, t))}` : '・✓') : late ? `・逾期${lateDays(x)}天 ${minus(lateDays(x))}` : ''}</span></button>`;
+        const d = isDone(k), t = x.done[k], late = !d && st === 'late', lateDone = !x.previousTerm && d && t && t > deadline(x);
+        return `<button type="button" class="hw-nm${d ? ' done' : ''}${late ? ' late' : ''}" data-act="hwTog" data-k="${esc(k)}"><b>${esc(A.parseKey(k).name || k)}</b><span>${esc(A.parseKey(k).code || '')}${d ? (lateDone ? `・遲交${lateDays(x, t)}天 ${minus(x, t)}` : '・✓') : late ? `・逾期${lateDays(x)}天 ${minus(x)}` : ''}</span></button>`;
       }).join('') || '<p class="muted small">沒有人。</p>'}</div>
       <p class="muted small">點名字就可以切換「交了／沒交」，會自動儲存。</p>`;
     return h;
@@ -217,6 +224,16 @@
       miss.length ? `請還沒交的同學盡快交給 ${who(x.to || x.by)}！` : ''].filter(Boolean).join('\n');
   }
 
+  A.sheetHandlers.hwCollector = async (action, button) => {
+    if (action !== 'saveCollector') return;
+    button.disabled = true;
+    try {
+      H = await A.api('homeworkCollection',{id:A.sheetMode().id,to:$('#hwCollector').value});
+      A.closeSheet();
+      render();
+    } catch (error) { toast(error.message); button.disabled = false; }
+  };
+
   $('#hwRoot').addEventListener('click', async e => {
     const b = e.target.closest('[data-hw]');
     if (!b || b.disabled) return;
@@ -225,6 +242,20 @@
     if(act==='newTerm'){if(!A.isTeacher())return; if(!await A.ask('開始新學期重新計算？既有繳交項目的扣分將解除、停止繼續扣分；原繳交紀錄會保留。新項目重新計算。','確認新學期重算',true))return;b.disabled=true;try{H=await A.api('resetHomeworkTerm');render();toast('已開始新學期，舊項目扣分已解除');}catch(e){toast(e.message);b.disabled=false;}return;}
     if (!x) return;
     if (act === 'open') { if (x.people) openTick(x.id, stage(x) === 'late' ? 'no' : 'all'); return; }
+    if (act === 'closeCollection') {
+      if (!await A.ask('結束收件後，項目會移出時間軸，未交者從此刻起每日扣 0.4 分。','結束收件',true)) return;
+      b.disabled = true;
+      try { H = await A.api('homeworkCollection',{id:x.id,close:true}); render(); }
+      catch (error) { toast(error.message); b.disabled = false; }
+      return;
+    }
+    if (act === 'collector') {
+      const options = [A.D.teacherLabel || '導師', ...A.students()];
+      A.openSheet({kind:'hwCollector',id:x.id}, A.sheetHead('更改收件人',esc(x.name)) +
+        `<label>收件人<select id="hwCollector">${options.map(key=>`<option value="${esc(key)}"${key===x.to?' selected':''}>${esc(key)}</option>`).join('')}</select></label>
+        <button class="btn btn--primary" data-act="saveCollector">儲存</button>`);
+      return;
+    }
     if (act === 'edit') return openEdit(x);
     if (act === 'line') { const txt = lineText(x); toast(await A.copyText(txt) ? '✓ 已複製，貼到 LINE 群組就可以了' : '複製失敗'); return; }
     if (act === 'del') {

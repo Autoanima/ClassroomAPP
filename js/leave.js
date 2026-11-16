@@ -119,7 +119,7 @@
   const flowText = x => (isGong(x) ? '填寫公差單 → 導師簽名 → 教官簽名' : '家長簽名 → 導師簽名 → 教官室等處室簽核');
   // 一筆請假：進度（已登記 → 已上傳假卡 → 已確認）＋動作
   function itemHtml(x, teacher, ro) {
-    if (x.type === '曠課') return `<div class="lv-item"><div class="lv-top"><b>🚫 曠課紀錄</b><span>${esc(nm(x.key))}・${esc(when(x))}</span></div><p class="small">登記人：${esc(x.by || '—')}・${esc(x.time || '')}</p>${x.note ? `<p class="small">${esc(x.note)}</p>` : ''}<p class="muted small">出缺席紀錄，不需上傳假卡。</p></div>`;
+    if (x.type === '曠課') return `<div class="lv-item"><div class="lv-top"><b>🚫 曠課紀錄</b><span>${esc(nm(x.key))}・${esc(when(x))}</span></div><p class="small">登記人：${esc(x.by || '—')}・${esc(x.time || '')}</p>${x.note ? `<p class="small">${esc(x.note)}</p>` : ''}<p class="muted small">出缺席紀錄，不需上傳假卡。</p>${isT() ? `<button type="button" class="btn" data-lv="edit" data-id="${esc(x.id)}">改為其他假別</button>` : ''}</div>`;
     // 四個步驟：APP 登記 → 家長簽名 → 導師簽名 → 其他處室簽名；上傳假卡＝紙本全部簽完（四步都完成）
     const back = x.status === '退回' || x.status === '假卡上傳錯誤', idx = back || x.status === '已登記' ? 0 : 3;
     const flow = `<ol class="lv-flow">${FLOW[isGong(x) ? 'gong' : 'normal'].map((t, i) => `<li class="${i <= idx ? 'done' : i === idx + 1 ? 'next' : ''}"><span class="n">${i <= idx ? '✓' : i + 1}</span><span class="t">${t}</span></li>`).join('')}</ol>`;
@@ -191,15 +191,17 @@
   const durText = ms => (ms < 86400e3 ? `不到 1 天（${Math.max(1, Math.round(ms / 3600e3))} 小時）` : `${(ms / 86400e3).toFixed(1)} 天`);
   const LATE_DAYS = 3, LATE_PER = 0.1;
   const pending = x => x.t && !x.cardT && !isGong(x) && (x.status === '已登記' || x.status === '退回' || x.status === '假卡上傳錯誤');   // 公假的公差單是選填，不計時、不扣分
-  const isLate = x => pending(x) && Date.now() - x.t >= LATE_DAYS * 864e5;
-  // 逾期天數（登記滿 3 天之後，每一天、不滿一天算一天；上傳假卡就停止）
-  const lateDays = x => { const stop = x.cardT || (pending(x) ? Date.now() : 0); return stop ? Math.max(0, Math.ceil((stop - x.t - LATE_DAYS * 864e5) / 864e5)) : 0; };
+  const isLate = x => pending(x) && x.cardDue && Date.now() > x.cardDue;
+  const lateDays = x => {
+    const stop = x.cardT || (pending(x) ? Date.now() : 0);
+    return x.cardDue && stop ? Math.max(0,Math.ceil((stop-x.cardDue)/864e5)) : 0;
+  };
   const lateMinus = d => Math.round(d * LATE_PER * 100) / 100;
   function timerText(x) {
-    const d = x.t ? lateDays(x) : 0;
-    if (took(x) != null) return `<div class="lv-took${took(x) >= 3 * 86400e3 ? ' slow' : ''}">⏱ 登記到上傳${docOf(x)}花了 ${durText(took(x))}${d ? `（超過 ${LATE_DAYS} 天，扣 ${lateMinus(d)} 分）` : ''}</div>`;
-    if (isLate(x)) return `<div class="lv-took slow">⚠️ 已逾期！登記後已經過了 ${durText(Date.now() - x.t)}，還沒上傳${docOf(x)}（逾期 ${d} 天，已扣 ${lateMinus(d)} 分，上傳就停止）</div>`;
-    if (pending(x)) return `<div class="lv-took">⏱ 登記後已經過了 ${durText(Date.now() - x.t)}，還沒上傳${docOf(x)}（滿 ${LATE_DAYS} 天開始每天扣 ${LATE_PER} 分）</div>`;
+    const days = lateDays(x);
+    if (took(x) != null) return `<div class="lv-took${days ? ' slow' : ''}">⏱ 已上傳${docOf(x)}${days ? `（逾期 ${days} 天，扣 ${lateMinus(days)} 分）` : ''}</div>`;
+    if (isLate(x)) return `<div class="lv-took slow">⚠️ 假卡逾期 ${days} 天，已扣 ${lateMinus(days)} 分。上傳後停止加扣。</div>`;
+    if (pending(x)) return `<div class="lv-took">⏱ 請在返校後 ${LATE_DAYS} 個上課日內上傳${docOf(x)}，逾期每天扣 ${LATE_PER} 分。</div>`;
     return '';
   }
   // 這位同學上一次（不算 exceptId 這一筆）從登記到上傳假卡花了多久
@@ -322,6 +324,7 @@
     if (act === 'edType') { b.parentElement.querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === b)); return; }
     if (act !== 'edSave') return;
     const row = { type: $('#edTypes [aria-pressed="true"]')?.dataset.v, from: $('#edFrom').value.replace(/-/g, '/'), fromP: Number($('#edFromP').value), to: $('#edTo').value.replace(/-/g, '/'), toP: Number($('#edToP').value), note: $('#edNote').value.trim() };
+    if (!row.type) return toast('請選擇假別');
     if (!row.from || !row.to) return toast('請選擇日期');
     if (row.to < row.from || (row.to === row.from && row.toP < row.fromP)) return toast('結束的時間要在開始之後');
     b.disabled = true;
@@ -459,7 +462,8 @@
       const row = { type: lvType, from: f('From').value.replace(/-/g, '/'), fromP: Number(f('FromP').value), to: f('To').value.replace(/-/g, '/'), toP: Number(f('ToP').value), note: f('Note').value.trim() };
       if (isT() && lvType === '公假') { row.keys = [...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c => c.value); if (!row.keys.length) return toast('請勾選同學'); }
       else if (isT()) { row.key = f('Key').value; if (!row.key) return toast('請選擇同學'); }
-      if (!row.from || !row.to) return toast('請選擇日期');
+      if (!row.type) return toast('請選擇假別');
+    if (!row.from || !row.to) return toast('請選擇日期');
       if (row.to < row.from || (row.to === row.from && row.toP < row.fromP)) return toast('結束的時間要在開始之後');
       const text = `${row.keys ? `${row.keys.length} 位同學：${row.keys.map(nm).join('、')}\n` : isT() ? nm(row.key) + '\n' : ''}${row.type}：${when(row)}${row.note ? '\n' + row.note : ''}`;
       // 同學自己登記：上一次手續花了多久，先跳出警示畫面
