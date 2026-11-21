@@ -697,10 +697,17 @@
     chip.textContent = `✕ ${bads} 處不好`;
     const ic = $('#infoChip');
     if (ic) { ic.setAttribute('aria-pressed', !!ui.mapInfo); ic.hidden = !bads && !ui.mapInfo; }
-    const d = state.startedAt ? new Date(state.startedAt) : new Date();
-    $('#dateLabel').textContent = `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`; // 短一點，放在身分標籤右邊
+    paintCurrentDate();
     updateResetInfo();
   }
+
+  function paintCurrentDate() {
+    const d = new Date();
+    $('#dateLabel').textContent = `${d.getMonth() + 1}/${d.getDate()}(${WEEK[d.getDay()]})`;
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) paintCurrentDate(); });
+  window.addEventListener('pageshow', paintCurrentDate);
+  setInterval(() => { if (!document.hidden) paintCurrentDate(); }, 30000);
 
   function updateResetInfo() {
     const el = $('#resetInfo');
@@ -1540,7 +1547,7 @@
   setInterval(() => { if (!isStaff()) return; checkExpiry(); if (syncError || queue.length) flush(); }, 60e3);
 
   // ── 今日值日生：大家都看得到；班長、副班長（和導師）可以登記 ──
-  let duty = null;
+  let duty = null, dutyRevision = 0;
   // 修改工作分配：導師、班長、副班長、環保股長（衛生股長）
   const canRoster = () => isTeacher() || (isCadre() && jobsOf(settings.me || '').roles.some(r => /^(副?班長|環保|衛生)/.test(r)));
   const canDuty = () => isTeacher() || canPoints();
@@ -1569,7 +1576,8 @@
   }
   async function loadDuty() {
     if (!started) return;
-    try { const r = await api('getDuty'); duty = r.duty; } catch { /* 讀不到就先不顯示 */ }
+    const revision = dutyRevision;
+    try { const r = await api('getDuty'); if (revision === dutyRevision) duty = r.duty; } catch { /* 保留仍屬於今天的資料 */ }
     paintDuty();
   }
   $('#dutyChip').addEventListener('click', () => showTab('duty'));
@@ -2647,7 +2655,7 @@
   const App = window.App = {
     D, TEST, SIM, SFX, $, esc, pad2, toast, ask, store, api, copyText, fmtDate, fmtTime, fmtDateW,
     loadImage, drawTo, toBlob, blobToBase64,
-    updateDuty(x) { duty = x; paintDuty(); },
+    updateDuty(x) { dutyRevision++; duty = x; paintDuty(); },
     async reloadWorkRoster() { const r = await api('getRoster'); applyRoster(r.roster); renderMap('clean'); if (ui.tab === 'jobs') renderJobs(); },
     isWhiteboard: () => !!ui.whiteboard,
     setWhiteboard(on) { ui.whiteboard = !!on; document.body.classList.toggle('whiteboard-mode', !!on); requestAnimationFrame(() => sizeMap('seats')); },

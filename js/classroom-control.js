@@ -5,26 +5,44 @@
   const call = command => A.api('classControl', { command });
   let jobsWhiteboard=false;
   let duty = null, jobs = null, absenceRows = [], dutyBusy = false, jobsBusy = false;
+  let dutyDraft = null, dutySaving = false, dutyVersion = 0;
   const options = (keys, selected) => `<option value="">請選擇</option>${keys.map(k => `<option value="${esc(k)}"${k === selected ? ' selected' : ''}>${esc(k)}</option>`).join('')}`;
   const error = (root, err, retry) => { root.innerHTML = `<div class="panel"><p class="hw-red">${esc(err.message)}</p><button class="btn" data-cc="${retry}">重新讀取</button></div>`; };
 
   async function loadDuty() {
-    if (dutyBusy) return;
+    if (dutyBusy || dutySaving) return;
     dutyBusy = true;
-    try { duty = await call({ act: 'duty' }); A.updateDuty(duty.today); renderDuty(); }
-    catch (err) { error($('#dutyRoot'), err, 'dutyReload'); }
+    const version = dutyVersion;
+    try {
+      const next = await call({ act: 'duty' });
+      if (version !== dutyVersion) return;
+      duty = next;
+      if (dutyDraft && dutyDraft.date !== duty.today.date) dutyDraft = null;
+      A.updateDuty(duty.today);
+      if (!document.activeElement?.closest('[data-duty-slot]')) renderDuty();
+    }
+    catch (err) {
+      if (version !== dutyVersion) return;
+      if (duty) toast('值日生更新失敗：' + err.message);
+      else error($('#dutyRoot'), err, 'dutyReload');
+    }
     finally { dutyBusy = false; }
   }
   function renderDuty() {
     const root = $('#dutyRoot');
     if (!duty) { root.innerHTML = '<div class="panel">讀取值日生中…</div>'; return; }
     const row = duty.today, editable = duty.canEdit;
+    if (row.date !== A.fmtDate(new Date())) {
+      root.innerHTML = '<div class="panel"><p>日期已變更，正在更新今日值日生…</p><button class="btn" data-cc="dutyReload">重新讀取</button></div>';
+      return;
+    }
     let h = `<div class="panel"><h2>🧹 值日生控制</h2><p>平日每科兩位，依座號輪值；今日請假或曠課自動補位。保留區一週內可手動補當。</p><p><b>${esc(row.date)}・${esc(row.by || '')}</b></p><button class="btn" data-cc="dutyReload">重新整理排班</button></div>`;
     h += `<div class="panel"><h3>今日名單</h3>`;
     for (const dept of ['多', '料']) {
-      const keys = A.students().filter(k => k.startsWith(dept)), chosen = row.list.filter(k => k.startsWith(dept));
+      const keys = A.students().filter(k => k.startsWith(dept)), chosen = dutyDraft?.date === row.date ? [dutyDraft.slots[dept + ':0'], dutyDraft.slots[dept + ':1']] : row.list.filter(k => k.startsWith(dept));
       h += `<h4>${dept === '多' ? '多媒科' : '資料科'}</h4><div class="duty-pick">${[0, 1].map(i => `<select data-duty-slot="${dept}:${i}"${editable ? '' : ' disabled'}>${options(keys, chosen[i])}</select>`).join('')}</div>`;
     }
+    if (dutyDraft) h += '<p class="muted">名單已修改，尚未儲存；自動更新會保留你的選擇。</p>';
     if (editable && row.by !== '非上課日') h += `<button class="btn btn--primary" data-cc="dutySave">儲存今日名單</button>`;
     h += `<ul class="control-list">${row.list.map(k => `<li><b>${esc(k)}</b><span>${esc(row.status?.[k] || '待完成')}</span>${editable ? `<button class="btn" data-cc="dutyGood" data-key="${esc(k)}">已完成</button><button class="btn btn--danger" data-cc="dutyBad" data-key="${esc(k)}">工作沒做好，隔日續任</button>` : ''}</li>`).join('')}</ul></div>`;
     h += `<div class="panel"><h3>📥 值日生工作保留區（${duty.hold.length}）</h3>${duty.hold.length ? `<ul class="control-list">${duty.hold.map(x => `<li><b>${esc(x.key)}</b><span>${esc(x.date)}・${esc(x.reason)}・保留至 ${esc(x.expires)}</span>${editable ? `<button class="btn" data-cc="dutyRestore" data-key="${esc(x.key)}">帶入今日名單補當</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted">目前沒有待補當的同學。</p>'}</div>`;
@@ -80,6 +98,13 @@
     const defs=[...document.querySelectorAll('[data-job-cap]')].map(el=>({id:el.dataset.jobCap,cap:Number(el.value)}));
     const root=$('#jobCapacityDraft');if(root)root.innerHTML=capacityHtml(defs,jobs.capacity?.required ?? A.students().length,false,jobs.capacity?.fixed || 0);
   });
+  function captureDutyDraft() {
+    if (!duty || duty.today.date !== A.fmtDate(new Date())) return;
+    dutyDraft = { date: duty.today.date, slots: Object.fromEntries([...document.querySelectorAll('[data-duty-slot]')].map(el => [el.dataset.dutySlot, el.value])) };
+  }
+  document.addEventListener('change', e => {
+    if (e.target.matches('[data-duty-slot]')) captureDutyDraft();
+  });
   async function reloadWorkRoster() { try { await A.reloadWorkRoster(); } catch(err) { toast(err.message); } }
   document.addEventListener('click', async e => {
     const b = e.target.closest('[data-cc]'); if (!b || b.disabled) return;
@@ -88,16 +113,32 @@
     if (act === 'dutyReload') return loadDuty();
     if (act === 'jobsReload') { await loadJobs(); return reloadWorkRoster(); }
     if (act === 'dutyRestore') {
-      const dept = b.dataset.key[0], el = $(`[data-duty-slot="${dept}:0"]`); if (el) el.value = b.dataset.key;
+      const dept = b.dataset.key[0], el = $(`[data-duty-slot="${dept}:0"]`); if (el) { el.value = b.dataset.key; captureDutyDraft(); }
       return toast('已帶入該科第一個名額，請確認四位名單後儲存');
     }
     if (act.startsWith('duty')) {
+      if (dutySaving) return;
+      if (!duty || duty.today.date !== A.fmtDate(new Date())) {
+        dutyDraft = null;
+        toast('日期已變更，請確認更新後的今日名單再操作');
+        await loadDuty();
+        return;
+      }
       let command = { act: 'dutyChange' };
       if (act === 'dutySave') command.list = [...document.querySelectorAll('[data-duty-slot]')].map(x=>x.value);
       else { command.action = act === 'dutyBad' ? 'bad' : 'good'; command.key = b.dataset.key; }
       if (act === 'dutyBad' && !await A.ask(`讓 ${b.dataset.key} 下一個上課日繼續當值日生？`, '登記未完成')) return;
+      dutySaving = true;
+      dutyVersion++;
       b.disabled = true;
-      try { duty = await call(command); A.updateDuty(duty.today); renderDuty(); toast('值日生已更新，操作人已記錄'); } catch(err) { await A.ask(err.message,'無法開放或更新選填'); b.disabled = false; }
+      try {
+        duty = await call(command);
+        if (act === 'dutySave') dutyDraft = null;
+        A.updateDuty(duty.today); renderDuty();
+        toast('值日生已更新，操作人已記錄');
+      } catch(err) { toast('值日生更新失敗：' + err.message); b.disabled = false; }
+      finally { dutySaving = false; }
+
     } else if (act.startsWith('jobs')) {
       let command = { act };
       if (act === 'jobsApply') {
@@ -138,6 +179,13 @@
       A.refreshLeave?.();
     }catch(err){toast(err.message);b.disabled=false;}
   });
+  const resumeDuty = () => {
+    if (document.hidden || !A.started() || A.isGuest()) return;
+    if (duty && duty.today.date !== A.fmtDate(new Date())) { dutyDraft = null; renderDuty(); }
+    loadDuty();
+  };
+  document.addEventListener('visibilitychange', resumeDuty);
+  window.addEventListener('pageshow', resumeDuty);
   A.tabHooks.duty = () => { renderDuty(); loadDuty(); };
   A.on('start', () => { if (!A.isGuest()) loadDuty(); if(A.currentTab()==='jobs')loadJobs(); });
   setInterval(() => {
