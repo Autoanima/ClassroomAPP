@@ -4385,11 +4385,16 @@ function tradeRows() {
     };
   }).filter(t => t.id && !isNaN(t.t));
 }
+/** 每週資金只提供學生，固定日期事件讓同週多次開啟與下單保持一致。 */
+function investBook(trades, prices, days, key) {
+  const grants = key === CONFIG.TEACHER_NAME ? [] : InvestEngine.weeklyGrants(ymd(new Date()));
+  return InvestEngine.book(trades, prices, days, grants);
+}
 /** 每個人從第一次下單到現在的帳本（不分季、不歸零） */
 function investBooks(P, days, trades) {
   const by = {}, books = {};
   trades.forEach(t => { (by[t.who] = by[t.who] || []).push(t); });
-  Object.keys(by).forEach(k => { books[k] = InvestEngine.book(by[k], P, days); });
+  Object.keys(by).forEach(k => { books[k] = investBook(by[k], P, days, k); });
   return { by: by, books: books };
 }
 /** 把算出來的成交結果寫回「投資交易」（給導師看） */
@@ -4520,7 +4525,7 @@ function investState(who) {
   const today = ymd(new Date()), hm = hmNow(), next = InvestEngine.orderDay(today, hm), season = today.slice(0, 7);
   const R = investBooks(P, days, trades);
   syncFills(R.by, R.books);
-  const me = who.key, b = R.books[me] || InvestEngine.book([], P, days), ms = InvestEngine.seasonStats(b, season);
+  const me = who.key, b = R.books[me] || investBook([], P, days, me), ms = InvestEngine.seasonStats(b, season);
   const mine = (R.by[me] || []).slice().sort((x, y) => y.t - x.t).map(t => {
     const f = b.fills[t.id];
     return { id: t.id, time: t.time, side: t.side, code: t.code, amount: t.amount, units: t.units, reason: t.reason,
@@ -4561,7 +4566,7 @@ function investOrder(who, o) {
     const now = new Date(), today = ymd(now), next = InvestEngine.orderDay(today, hmNow());
     const P = investPrices(), days = InvestEngine.tradingDays(P);
     const mine = tradeRows().filter(t => t.who === who.key);
-    const b = InvestEngine.book(mine, P, days);
+    const b = investBook(mine, P, days, who.key);
     let amount = '', units = '';
     if (side === '買') {
       amount = Math.floor(Number(o.amount) * 100) / 100;
@@ -4584,7 +4589,7 @@ function investCancel(who, id) {
     const all = tradeRows(), t = all.find(x => x.id === id);
     if (!t || t.who !== who.key) throw new Error('找不到這筆委託');
     const P = investPrices(), days = InvestEngine.tradingDays(P);
-    const b = InvestEngine.book(all.filter(x => x.who === who.key), P, days);
+    const b = investBook(all.filter(x => x.who === who.key), P, days, who.key);
     if (b.pending.indexOf(id) < 0) throw new Error('這筆已經成交（或取消）了，不能取消');
     tradeSheet().getRange(t.row, 9).setValue('已取消');
   });
@@ -4784,7 +4789,7 @@ var SelEngine = (function () {
  */
 var InvestEngine = (function () {
   var RULES = {
-    START: 1000, FEE: 0.001425, TAX_STOCK: 0.003, TAX_ETF: 0.001, HOLD: 3, DIARY: 1,
+    START: 1000, WEEKLY: 10, WEEKLY_START: '2026/11/21', FEE: 0.001425, TAX_STOCK: 0.003, TAX_ETF: 0.001, HOLD: 3, DIARY: 1,
     PRIZE: [15, 10, 10, 5, 5, 5, 5, 5, 5, 5], STEADY: 5, JOIN: 1, MIN_INV: 0.5, CLOSE: '13:30',
   };
   // group：畫面上依產業分組（可以收合）
@@ -4854,20 +4859,39 @@ var InvestEngine = (function () {
    *   status：'已取消' 的不算；其他（待成交、已成交）都照規則重新計算。
    * days：所有交易日（tradingDays 的結果）
    */
-  function book(trades, prices, days) {
+  // 固定生效日與每週一的資金事件；重新整理只重算，不會重複發放。
+  function weeklyGrants(today) {
+    var out = [], d = RULES.WEEKLY_START;
+    while (d <= today) {
+      out.push({ d: d, amount: RULES.WEEKLY });
+      var w = parse(d).getDay();
+      d = addDays(d, w === 1 ? 7 : (8 - w) % 7 || 7);
+    }
+    return out;
+  }
+  function book(trades, prices, days, grants) {
     var idx = {};
     days.forEach(function (d, i) { idx[d] = i; });
+    var funding = (grants || []).slice().sort(function (a, b) { return a.d.localeCompare(b.d); }), credited = 0, capital = 0;
+    function fundThrough(d) {
+      while (credited < funding.length && funding[credited].d <= d) {
+        var amount = funding[credited++].amount;
+        cash = r2(cash + amount); capital = r2(capital + amount);
+      }
+    }
     var cash = RULES.START, lots = {}, last = {}, fills = {}, divs = [], snaps = [];
     STOCKS.forEach(function (s) { lots[s.code] = []; });
     var pend = trades.filter(function (t) { return t.status !== '已取消'; })
       .map(function (t) { return { tr: t, eff: orderDay(t.ymd, t.hm) }; })
       .sort(function (a, b) { return a.tr.t - b.tr.t; });
     var start = pend.length ? pend.reduce(function (m, o) { return o.eff < m ? o.eff : m; }, '9999') : '9999';
+    if (funding.length && funding[0].d < start) start = funding[0].d;
     var held = function (code) { return (lots[code] || []).reduce(function (s, l) { return s + l.u; }, 0); };
     var between = function (a, d) { return (idx[d] === undefined ? days.length : idx[d]) - idx[a]; };
     days.forEach(function (D) {
       STOCKS.forEach(function (s) { var p = prices[s.code] && prices[s.code][D]; if (p && p.c > 0) last[s.code] = p.c; });
       if (D < start) return;                             // 還沒開始投資
+      fundThrough(D);
       // 1. 除息：前一天收盤時持有的人領現金股利
       STOCKS.forEach(function (s) {
         var p = prices[s.code] && prices[s.code][D];
@@ -4905,7 +4929,7 @@ var InvestEngine = (function () {
       // 3. 收盤後的總值
       var inv = 0;
       STOCKS.forEach(function (s) { inv += held(s.code) * (last[s.code] || 0); });
-      snaps.push({ d: D, v: r2(cash + inv), inv: cash + inv > 0 ? inv / (cash + inv) : 0 });
+      snaps.push({ d: D, capital: capital, v: r2(cash + inv), inv: cash + inv > 0 ? inv / (cash + inv) : 0 });
     });
     var holdings = STOCKS.map(function (s) {
       var u = held(s.code), cost = lots[s.code].reduce(function (t, l) { return t + l.cost; }, 0);
@@ -4913,10 +4937,12 @@ var InvestEngine = (function () {
     }).filter(function (h) { return h.units > 1e-9; });
     var pending = pend.filter(function (o) { return !fills[o.tr.id]; }).map(function (o) { return o.tr.id; });
     var reserved = pend.filter(function (o) { return !fills[o.tr.id] && o.tr.side === '買'; }).reduce(function (s, o) { return s + o.tr.amount; }, 0);
-    var value = snaps.length ? snaps[snaps.length - 1].v : RULES.START;
+    var settledCapital = capital;
+    fundThrough('9999'); // 休市日也立即可用；不必等到下一個交易日。
+    var value = r2((snaps.length ? snaps[snaps.length - 1].v : RULES.START) + capital - settledCapital);
     var fillDays = Object.keys(fills).filter(function (id) { return !fills[id].fail; }).map(function (id) { return fills[id].d; });
     return {
-      cash: r2(cash), avail: r2(cash - reserved), value: value, total: value / RULES.START - 1,
+      cash: r2(cash), avail: r2(cash - reserved), value: value, capital: capital, grants: funding, total: (value - RULES.START - capital) / (RULES.START + capital),
       holdings: holdings, fills: fills, divs: divs, snaps: snaps, pending: pending, fillDays: fillDays,
       diary: fillDays.length, eligible: fillDays.length >= RULES.DIARY,
     };
@@ -4929,12 +4955,18 @@ var InvestEngine = (function () {
     var v0 = before.length ? before[before.length - 1].v : RULES.START;
     var v1 = inS.length ? inS[inS.length - 1].v : v0;
     var diary = b.fillDays.filter(function (d) { return seasonOf(d) <= season; }).length;
-    var series = [v0].concat(inS.map(function (s) { return s.v; })), rets = [];
-    for (var i = 1; i < series.length; i++) rets.push(series[i] / series[i - 1] - 1);
+    var c0 = before.length ? before[before.length - 1].capital || 0 : 0;
+    var c1 = inS.length ? inS[inS.length - 1].capital || 0 : c0;
+    var rets = [], prev = v0, priorCapital = c0;
+    inS.forEach(function (s) {
+      var added = (s.capital || 0) - priorCapital;
+      rets.push((s.v - prev - added) / (prev + added));
+      prev = s.v; priorCapital = s.capital || 0;
+    });
     var mean = rets.reduce(function (s, x) { return s + x; }, 0) / (rets.length || 1);
     var vol = rets.length ? Math.sqrt(rets.reduce(function (s, x) { return s + (x - mean) * (x - mean); }, 0) / rets.length) : 0;
     return {
-      start: v0, value: v1, ret: v1 / v0 - 1, total: v1 / RULES.START - 1, diary: diary, eligible: diary >= RULES.DIARY, active: diary > 0,
+      start: v0, value: v1, ret: (v1 - v0 - (c1 - c0)) / (v0 + c1 - c0), total: (v1 - RULES.START - c1) / (RULES.START + c1), diary: diary, eligible: diary >= RULES.DIARY, active: diary > 0,
       seasonTrades: b.fillDays.filter(function (d) { return seasonOf(d) === season; }).length,
       vol: vol, days: rets.length, avgInv: inS.length ? inS.reduce(function (s, x) { return s + x.inv; }, 0) / inS.length : 0,
     };
@@ -4972,7 +5004,7 @@ var InvestEngine = (function () {
   return {
     RULES: RULES, STOCKS: STOCKS, parse: parse, fmt: fmt, addDays: addDays, isWeekday: isWeekday, nextWeekday: nextWeekday,
     seasonOf: seasonOf, nextSeason: nextSeason, lastWeekday: lastWeekday, orderDay: orderDay, tradingDays: tradingDays,
-    book: book, seasonStats: seasonStats, sellable: sellable, standings: standings,
+    weeklyGrants: weeklyGrants, book: book, seasonStats: seasonStats, sellable: sellable, standings: standings,
   };
 })();
 

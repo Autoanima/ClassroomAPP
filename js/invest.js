@@ -75,7 +75,7 @@
         <span>🏆 名次 <b>${mine?.rank ? `第 ${mine.rank} 名` : '—'}</b></span>
       </div>
       ${M.eligible ? '' : `<p class="muted small">完成第一筆交易（要寫理由）就會加入排行、有領獎資格。</p>`}
-      <p class="muted small">本季報酬率：從 ${month(S.season)} 月初的 ${coin(M.start)} 算起；累計報酬率：從一開始的 ${coin(R.START)} 算起。</p>
+      <p class="muted small">報酬率會扣除每週補充資金後計算；補充資金列入投入本金，不算投資獲利。</p>
     </div>`;
     // 股票
     // 依產業分組，可以收合（有持股的組別自動打開）
@@ -179,7 +179,8 @@
     const R = S.rules, P = R.PRIZE;
     return `<div class="panel inv-text"><h3>📜 競賽規則</h3><ol>
       <li><b>投資幣不歸零</b>：第一次參加時拿到 <b>${coin(R.START)}</b> 枚投資幣，之後一直延續下去（股票可以長期持有，學習長期投資）。</li>
-      <li><b>每個月是一季</b>：每季的名次看「這一季的報酬率」＝月底總值 ÷ 月初總值 − 1。所以就算之前賠了，每一季都有機會拿獎。另外有「累計報酬率」排行看長期表現。</li>
+      <li><b>每週補充投資資金</b>：自 2026/11/21 起，每位同學每週額外獲得 <b>${R.WEEKLY || 10} 枚投資幣</b>，之後每週一補充，可自行分配投資。每週只發放一次，沒用完可累積，未登入也會保留；這筆資金不算投資獲利，也不會增加商店點數。</li>
+      <li><b>每個月是一季</b>：每季的名次看「這一季的報酬率」＝（月底總值 − 月初總值 − 本月補充資金）÷（月初總值 ＋ 本月補充資金）。所以就算之前賠了，每一季都有機會拿獎。另外有「累計報酬率」排行看長期表現。</li>
       <li><b>投資標的</b>：${E.STOCKS.length} 檔，依產業分組——${GROUPS.map(g => `${esc(g)}（${E.STOCKS.filter(s => s.group === g).map(s => esc(s.short)).join('、')}）`).join('；')}。股價就是台灣股市真實的收盤價。</li>
       <li><b>成交價</b>：下單後以「收盤價」成交。13:30 以前下單＝當天收盤價；13:30 以後或假日下單＝下一個交易日的收盤價。成交前都可以取消。</li>
       <li><b>零碎單位</b>：可以只買一點點（例如 0.25 單位的台積電），投入多少投資幣就買多少。</li>
@@ -225,6 +226,7 @@
     ${sec('7. 風險和報酬、分散投資', `<p>想要比較高的報酬，通常要承擔比較大的漲跌（風險）。正二可能賺很多，也可能賠很多；0056 比較平穩，但通常漲得比較慢。</p>
       <p><b>波動度</b>：每天總值上上下下的程度。穩健獎就是看誰「賺錢又穩」。</p>
       <p>把錢分散在不同的標的，可以讓總值不會因為一檔大跌就大受影響。</p>`)}
+    ${sec('每週投資資金', `<p>每位同學每週額外獲得 <b>${S.rules.WEEKLY || 10} 枚投資幣</b>，可自由分配投資。2026/11/21 開始發放，之後每週一補充一次；未使用的資金會累積，未登入也會保留。這筆資金不算投資獲利，也不會增加商店點數。</p>`)}
     ${sec('8. 長期投資與複利', `<p>這個競賽的投資幣<b>不會歸零</b>，就是要練習長期投資。</p>
       <p><b>複利</b>：賺到的錢繼續投資，會「利上滾利」。例如每年賺 7%：1,000 → 10 年後約 1,967 → 20 年後約 3,870。時間越長，效果越明顯。</p>
       <p>長期投資的重點：選自己看得懂的公司或 ETF、分散投資、不要因為短期漲跌就慌張買賣。股利也可以再投入，讓錢繼續滾。</p>`)}
@@ -452,9 +454,10 @@
     const next = E.orderDay(today, hm), season = today.slice(0, 7), all = testTrades(me);
     const by = {};
     all.forEach(t => { (by[t.who] ||= []).push(t); });
-    const books = Object.fromEntries(Object.keys(by).map(k => [k, E.book(by[k], P, days)]));
-    const b = books[me] || E.book([], P, days), ms = E.seasonStats(b, season);
     const T = A.D.teacherLabel || '導師';
+    const book = (trades, key) => E.book(trades, P, days, key === T ? [] : E.weeklyGrants(today));
+    const books = Object.fromEntries(Object.keys(by).map(k => [k, book(by[k], k)]));
+    const b = books[me] || book([], me), ms = E.seasonStats(b, season);
     const st = E.standings(Object.keys(books).map(k => ({ key: k, noPrize: k === T, ...E.seasonStats(books[k], season) })).filter(x => x.active));
     const mine = (by[me] || []).slice().sort((x, y) => y.t - x.t).map(t => {
       const f = b.fills[t.id];

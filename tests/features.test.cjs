@@ -503,3 +503,33 @@ test('collector can close once, teacher can reassign, and only post-close penalt
   t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true});
   assert.equal(t.c.hwLatePenalties(0)[0].p,-0.6);
 });
+
+test('weekly investment funds accrue once per week, survive refresh, and exclude teacher',()=>{
+  const t=setup('2026-11-21T08:00:00Z'), E=t.c.InvestEngine;
+  assert.equal(E.weeklyGrants('2026/11/20').length,0);
+  assert.equal(E.weeklyGrants('2026/11/22').length,1);
+  assert.equal(E.weeklyGrants('2026/11/23').length,2);
+  assert.equal(E.weeklyGrants('2026/11/30').length,3);
+  assert.equal(t.c.investBook([],{},[],'student').avail,1010);
+  assert.equal(t.c.investBook([],{},[],'student').avail,1010);
+  assert.equal(t.c.investBook([],{},[],t.eval('CONFIG.TEACHER_NAME')).avail,1000);
+  t.setTime('2026-11-30T00:00:00Z');
+  assert.equal(t.c.investBook([],{},[],'student').avail,1030);
+});
+test('weekly funds cover orders and do not inflate investment returns or trade eligibility',()=>{
+  const t=setup('2026-11-30T08:00:00Z'), E=t.c.InvestEngine;
+  const P={'2330':{'2026/11/23':{c:100},'2026/11/30':{c:100}}}, days=E.tradingDays(P);
+  const b=t.c.investBook([],P,days,'student');
+  assert.equal(b.value,1030); assert.equal(b.total,0); assert.equal(b.eligible,false);
+  assert.equal(E.seasonStats(b,'2026/11').ret,0);
+  assert.equal(E.seasonStats(b,'2026/11').vol,0);
+  const tr=[{id:'buy',side:'買',code:'2330',ymd:'2026/11/23',hm:'10:00',t:1,amount:1015}];
+  const bought=t.c.investBook(tr,P,days,'student');
+  assert.equal(bought.cash,15); assert.equal(bought.pending.length,0);
+  assert.ok(bought.total<0); // only the trading fee is a loss
+});
+test('browser and Apps Script investment engines stay identical',()=>{
+  const web=fs.readFileSync(require('node:path').join(__dirname,'../js/invest-engine.js'),'utf8');
+  const engine=s=>s.slice(s.indexOf('var InvestEngine = (function () {')).split('})();')[0];
+  assert.equal(engine(web),engine(source));
+});
