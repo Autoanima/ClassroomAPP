@@ -6,6 +6,7 @@ const source = fs.readFileSync(require('node:path').join(__dirname, '../gas/Code
 
 class Sheet {
   constructor() { this.rows = []; }
+  deleteRow(row) { this.rows.splice(row-1,1); }
   getLastRow() { return this.rows.length; }
   getMaxRows() { return 1000; }
   setFrozenRows() {}
@@ -491,17 +492,43 @@ test('leave deadline skips weekends and registered whole-day absences',()=>{
   assert.equal(t.c.leaveCardDeadline(item,[absent]),Date.parse('2026-11-20T00:00:00+08:00'));
 });
 
-test('collector can close once, teacher can reassign, and only post-close penalties are doubled',()=>{
-  const t=setup('2026-10-23T08:00:00Z');
-  const sh=t.eval('hwSheet()');
-  sh.appendRow(['hw','作業','導師',new t.Date('2026-10-20T08:00:00Z'),new t.Date('2026-10-22T08:00:00Z'),'custom','','{}',new t.Date(),'','cadre','["student"]','']);
-  assert.throws(()=>t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true}),/收件/);
-  assert.throws(()=>t.c.homeworkCollection({key:'cadre'}, {id:'hw',to:'helper'}),/只有導師/);
-  t.c.homeworkCollection({teacher:true}, {id:'hw',to:'helper'});
-  t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true});
-  t.setTime('2026-10-24T08:00:00Z');
-  t.c.homeworkCollection({key:'helper'}, {id:'hw',close:true});
-  assert.equal(t.c.hwLatePenalties(0)[0].p,-0.6);
+test('only teacher can finalize; missing students receive one extra -3 and daily penalties freeze',()=>{
+  const t=setup('2026-11-23T08:00:00Z'), sh=t.eval('hwSheet()');
+  sh.appendRow(['hw','作業','導師',new t.Date('2026-11-20T08:00:00Z'),new t.Date('2026-11-22T08:00:00Z'),'custom','',JSON.stringify({cadre:Date.parse('2026-11-22T08:00:00Z')}),new t.Date(),'','cadre','["student","cadre"]','','']);
+  assert.throws(()=>t.c.homeworkCollection({key:'cadre'},{id:'hw',close:true}),/只有導師/);
+  t.c.homeworkCollection({teacher:true},{id:'hw',to:'helper'});
+  const result=t.c.homeworkCollection({teacher:true},{id:'hw',close:true});
+  assert.equal(result.items[0].finalMissing,1); assert.equal(result.items[0].finalized,true);
+  assert.equal(t.c.hwLatePenalties(0).find(x=>x.key==='student').p,-3.2);
+  assert.equal(t.c.hwLatePenalties(0).some(x=>x.key==='cadre'),false);
+  t.setTime('2026-12-23T08:00:00Z');
+  t.c.homeworkCollection({teacher:true},{id:'hw',close:true});
+  assert.equal(t.c.hwLatePenalties(0).find(x=>x.key==='student').p,-3.2);
+  assert.throws(()=>t.c.markHomework({teacher:true},'hw',{student:true}),/已結案/);
+  assert.equal(t.c.hwLatePenalties(0,Date.parse('2026-11-22T20:00:00Z'))[0].p,-0.2);
+});
+test('completed homework is removed after two calendar months while scoring survives cleanup and reset',()=>{
+  const t=setup('2026-11-23T08:00:00Z'), sh=t.eval('hwSheet()');
+  const doneAt=Date.parse('2026-11-23T08:00:00Z');
+  sh.appendRow(['complete','全交','導師',new t.Date('2026-11-20T08:00:00Z'),new t.Date('2026-11-22T08:00:00Z'),'custom','',JSON.stringify({student:doneAt}),new t.Date(),'','導師','["student"]','','']);
+  sh.appendRow(['missing','仍未交','導師',new t.Date('2026-11-20T08:00:00Z'),new t.Date('2026-11-22T08:00:00Z'),'custom','','{}',new t.Date(),'','導師','["student"]','','']);
+  const first=t.c.getHomework({teacher:true});
+  assert.equal(first.items.find(x=>x.id==='complete').archiveAt,Date.parse('2027-01-23T08:00:00Z'));
+  t.setTime('2027-01-23T07:59:59Z'); assert.equal(t.c.getHomework({teacher:true}).items.length,2);
+  t.setTime('2027-01-23T08:00:00Z'); assert.equal(t.c.getHomework({teacher:true}).items.length,1);
+  assert.equal(sh.rows.length,2); assert.equal(t.c.homeworkArchivedRows().length,1);
+  assert.equal(t.c.hwLatePenalties(0).find(x=>x.name==='全交').p,-0.2);
+  t.c.homeworkCleanup(); assert.equal(t.c.homeworkArchivedRows().length,1);
+  t.c.resetHomeworkTerm({teacher:true}); assert.equal(t.c.hwLatePenalties(0).length,0);
+});
+test('homework penalties are cumulative across exam windows and respect the requested end date',()=>{
+  const t=setup('2026-11-23T08:00:00Z');
+  t.c.hwRows=()=>[{id:'old',name:'第一次段考前未交',end:Date.parse('2026-09-23T08:00:00Z'),target:'custom',list:['student'],done:{}}];
+  const first=t.c.hwLatePenalties(Date.parse('2026-10-23T08:00:00Z'),Date.parse('2026-10-23T08:00:00Z'))[0];
+  const second=t.c.hwLatePenalties(Date.parse('2026-11-23T08:00:00Z'))[0];
+  assert.equal(first.p,-6); assert.equal(second.p,-12.2);
+  const section=source.slice(source.indexOf('// 繳交追蹤：逾期每天扣分'),source.indexOf('// 導師填的段考成績：先讀出來'));
+  assert.match(section,/hwLatePenalties\(rst, toT\)/); assert.ok(!section.includes('fromT'));
 });
 
 test('weekly investment funds accrue once per week, survive refresh, and exclude teacher',()=>{
@@ -532,4 +559,11 @@ test('browser and Apps Script investment engines stay identical',()=>{
   const web=fs.readFileSync(require('node:path').join(__dirname,'../js/invest-engine.js'),'utf8');
   const engine=s=>s.slice(s.indexOf('var InvestEngine = (function () {')).split('})();')[0];
   assert.equal(engine(web),engine(source));
+});
+
+test('early teacher finalization charges -3 without inventing overdue days',()=>{
+  const t=setup('2026-11-23T08:00:00Z'),sh=t.eval('hwSheet()');
+  sh.appendRow(['early','提早結案','導師',new t.Date('2026-11-20T08:00:00Z'),new t.Date('2026-11-30T08:00:00Z'),'custom','','{}',new t.Date(),'','導師','["student"]','','']);
+  t.c.homeworkCollection({teacher:true},{id:'early',close:true});
+  const penalty=t.c.hwLatePenalties(0)[0];assert.equal(penalty.p,-3);assert.equal(penalty.days,0);
 });

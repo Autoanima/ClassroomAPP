@@ -8,19 +8,21 @@
   const TARGET = { all: '全班', data: '資料科', mm: '多媒科', custom: '指定同學' };
   // 逾期扣分：超過截止沒交，每一天（不滿一天算一天）扣 0.2 分；交了就停止
   const LATE_PER = 0.2;
-  const deadline = x => x.closedAt ? Math.min(x.end,x.closedAt) : x.end;
-  const lateDays = (x, doneAt) => { const stop = doneAt || Date.now(); return stop > deadline(x) ? Math.ceil((stop - deadline(x)) / 864e5) : 0; };
-  const minus = (x, doneAt = Date.now()) => {
-    const regular = Math.max(0, Math.ceil((Math.min(doneAt,x.closedAt || doneAt)-deadline(x))/864e5));
-    const doubled = x.closedAt ? Math.max(0,Math.ceil((doneAt-x.closedAt)/864e5)) : 0;
-    return `−${Math.round((regular+2*doubled)*LATE_PER*100)/100}`;
+  const deadline = x => (x.finalized ? x.legacyClosedAt : x.closedAt) ? Math.min(x.end,x.finalized ? x.legacyClosedAt : x.closedAt) : x.end;
+  const lateDays = (x, doneAt) => { const stop = Math.min(doneAt || Date.now(), x.finalAt || Infinity); return stop > deadline(x) ? Math.ceil((stop - deadline(x)) / 864e5) : 0; };
+  const minus = (x, doneAt = Date.now(), key) => {
+    const stop = Math.min(doneAt,x.finalAt || Infinity), closed = x.finalized ? x.legacyClosedAt : x.closedAt;
+    const regular = Math.max(0, Math.ceil((Math.min(stop,closed || stop)-deadline(x))/864e5));
+    const doubled = closed ? Math.max(0,Math.ceil((stop-closed)/864e5)) : 0;
+    const extra = x.finalized && (key ? !x.done[key] : x.myFinalPenalty) ? 3 : 0;
+    return `−${Math.round(((regular+2*doubled)*LATE_PER+extra)*100)/100}`;
   };
   // 還沒交的人（預設收起來；記住哪幾項打開了）
   const openMiss = new Set();
   function missHtml(x, st) {
     const list = x.people.filter(k => !x.done[k]).sort(byKey);
     return `<details class="hw-miss" data-miss="${esc(x.id)}"${openMiss.has(x.id) ? ' open' : ''}><summary>👀 看還沒交的人（${list.length}）</summary>
-      <div class="hw-miss-list">${list.map(k => `<span class="hw-mchip${st === 'late' ? ' late' : ''}">${esc(nm(k))}${st === 'late' ? `<small>逾期${lateDays(x)}天 ${minus(x)}</small>` : ''}</span>`).join('')}</div></details>`;
+      <div class="hw-miss-list">${list.map(k => `<span class="hw-mchip${st === 'late' ? ' late' : ''}">${esc(nm(k))}${st === 'late' ? `<small>逾期${lateDays(x)}天 ${minus(x,Date.now(),k)}</small>` : ''}</span>`).join('')}</div></details>`;
   }
   const targetText = x => (x.target === 'custom' ? `指定 ${x.total ?? (x.list || []).length} 人` : TARGET[x.target] || '全班');
   let H = null, hAt = 0;
@@ -34,7 +36,7 @@
   const left = ms => { const m = Math.round(Math.abs(ms) / 60e3), d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60); return d ? `${d} 天 ${h} 小時` : h ? `${h} 小時 ${m % 60} 分` : `${m % 60} 分鐘`; };
   const stage = x => (x.closedAt ? 'late' : Date.now() < x.start ? 'wait' : Date.now() <= x.end ? 'open' : 'late');
   const STAGE = { wait: ['尚未開始', 'wait'], open: ['收件中', 'open'], late: ['已截止', 'late'] };
-  const remain = x => (x.closedAt ? '已結束收件 ' + fmt(x.closedAt) : stage(x) === 'wait' ? `${left(x.start - Date.now())}後開始收` : stage(x) === 'open' ? `還有 ${left(x.end - Date.now())}` : `已截止 ${left(Date.now() - x.end)}`);
+  const remain = x => (x.finalized ? '已結案 ' + fmt(x.finalAt) : x.closedAt ? '已結束收件 ' + fmt(x.closedAt) : stage(x) === 'wait' ? `${left(x.start - Date.now())}後開始收` : stage(x) === 'open' ? `還有 ${left(x.end - Date.now())}` : `已截止 ${left(Date.now() - x.end)}`);
 
   async function load(quiet) {
     try { H = await A.api('getHomework'); hAt = Date.now(); } catch (e) { if (!quiet) toast('繳交資料讀取失敗：' + e.message); }
@@ -43,7 +45,7 @@
 
   // ── 時間軸：每一項一條，從開始到截止；直線＝現在；條裡面的深色＝已交的比例 ──
   const hasMissing = x => x.forMe ? !x.myDone : Number(x.n || 0) < Number(x.total || 0);
-  const trackedHomework = (x, now) => !x.previousTerm && !x.closedAt && (hasMissing(x) || x.end >= now - 7 * 86400e3);
+  const trackedHomework = (x, now) => !x.previousTerm && !x.finalized && !x.closedAt && (x.end >= now || Number(x.n || 0) < Number(x.total || 0));
   function timelineHtml(items) {
     const now = Date.now();
     const list = items.filter(x => trackedHomework(x, now));
@@ -72,7 +74,7 @@
   }
   function cardHtml(x) {
     if(x.previousTerm)return `<div class="panel hw-card"><b>${esc(x.name)}</b><p class="muted small">前學期項目・新學期已解除扣分，原繳交紀錄保留。已交 ${x.n}／${x.total} 人。</p>${x.people?`<button class="btn" data-hw="open" data-id="${esc(x.id)}">查看原紀錄</button>`:''}</div>`;
-    const st = stage(x), tag = x.closedAt ? ['已結束收件','late'] : STAGE[st], miss = x.total - x.n;
+    const st = stage(x), tag = x.finalized ? ['已結案','late'] : x.closedAt ? ['已結束收件','late'] : STAGE[st], miss = x.total - x.n;
     const complete = x.forMe ? !!x.myDone : !miss;
     let h = `<div class="panel hw-card${complete ? ' complete' : ''}" data-st="${complete ? 'done' : st}"><div class="hw-head"><b>${esc(x.name)}</b><span class="hw-tag ${tag[1]}">${tag[0]}</span></div>
       <div class="muted small">${esc(who(x.by))} 建立・${targetText(x)}・${fmt(x.start)} ～ <b>${fmt(x.end)}</b></div>
@@ -80,22 +82,23 @@
       ${x.note ? `<div class="small hw-note">${esc(x.note)}</div>` : ''}
       <div class="hw-remain ${st === 'late' && (x.forMe ? !x.myDone : miss) ? 'hw-red' : ''}">⏰ ${remain(x)}</div>`;
     if (x.forMe) {
-      h += `<div class="hw-me ${x.myDone ? 'ok' : st === 'late' ? 'late' : ''}">${x.myDone ? `✅ 你交了（${fmt(x.myDone)}${x.myDone > deadline(x) ? `・遲交 ${lateDays(x, x.myDone)} 天，扣 ${minus(x, x.myDone).slice(1)} 分` : ''}）` : st === 'late' ? `⚠️ 你已經逾期 ${lateDays(x)} 天還沒交（已扣 ${minus(x).slice(1)} 分），請盡快補交！` : '⏳ 你還沒交'}</div>`;
+      h += `<div class="hw-me ${x.myDone ? 'ok' : st === 'late' ? 'late' : ''}">${x.myDone ? `✅ 你交了（${fmt(x.myDone)}${x.myDone > deadline(x) ? `・遲交 ${lateDays(x, x.myDone)} 天，扣 ${minus(x, x.myDone).slice(1)} 分` : ''}）` : st === 'late' ? `⚠️ 你已經逾期 ${lateDays(x)} 天還沒交（累計扣 ${minus(x).slice(1)} 分）${x.finalized ? '；已結案，不再收件或增加每日扣分。' : '，請盡快補交！'}` : '⏳ 你還沒交'}</div>`;
     } else {
       h += `<div class="hw-prog"><span style="width:${x.total ? x.n / x.total * 100 : 0}%"></span></div>
-        <div class="small">已交 <b>${x.n}</b>／${x.total} 人${miss ? `・${st === 'late' ? `<b class="hw-red">逾期未交 ${miss} 人（每人每天 −${x.closedAt ? 2*LATE_PER : LATE_PER}）</b>` : `還沒交 ${miss} 人`}` : '・🎉 全部交齊了'}</div>
+        <div class="small">已交 <b>${x.n}</b>／${x.total} 人${miss ? `・${st === 'late' ? `<b class="hw-red">逾期未交 ${miss} 人${x.finalized ? '（結案時各扣 3 分，每日扣分已停止）' : `（每人每天 −${x.closedAt ? 2*LATE_PER : LATE_PER}）`}</b>` : `還沒交 ${miss} 人`}` : '・🎉 全部交齊了'}</div>
         ${miss && x.people ? missHtml(x, st) : ''}
-        <div class="hw-btns"><button type="button" class="btn btn--primary" data-hw="open" data-id="${esc(x.id)}">✅ 勾選名單</button>
+        <div class="hw-btns"><button type="button" class="btn btn--primary" data-hw="open" data-id="${esc(x.id)}">${x.finalized ? '查看結案名單' : '✅ 勾選名單'}</button>
           <button type="button" class="btn" data-hw="line" data-id="${esc(x.id)}">📋 LINE 報表</button>
-          <button type="button" class="btn" data-hw="remind" data-id="${esc(x.id)}"${miss ? '' : ' disabled'}>📨 提醒沒交的人</button>
-          ${x.canClose && !x.closedAt ? `<button class="btn" data-hw="closeCollection" data-id="${esc(x.id)}">結束收件</button>` : ''}
+          <button type="button" class="btn" data-hw="remind" data-id="${esc(x.id)}"${miss && !x.finalized ? '' : ' disabled'}>📨 提醒沒交的人</button>
+          ${x.canClose && !x.finalized ? `<button class="btn" data-hw="closeCollection" data-id="${esc(x.id)}">結案（未交各扣 3 分）</button>` : ''}
           ${A.isTeacher() ? `<button class="link-btn" data-hw="collector" data-id="${esc(x.id)}">更改收件人</button>` : ''}
-          ${x.mine ? `<button type="button" class="link-btn" data-hw="edit" data-id="${esc(x.id)}">✏️ 編輯</button><button type="button" class="link-btn" data-hw="del" data-id="${esc(x.id)}">刪除</button>` : ''}</div>`;
+          ${x.mine && !x.finalized ? `<button type="button" class="link-btn" data-hw="edit" data-id="${esc(x.id)}">✏️ 編輯</button><button type="button" class="link-btn" data-hw="del" data-id="${esc(x.id)}">刪除</button>` : ''}</div>`;
     }
+    if (x.archiveAt && x.end < Date.now()) h += `<p class="muted small">全員交齊，已收折保留；預計 ${fmt(x.archiveAt)} 自動刪除收件項目（計分紀錄保留）。</p>`;
     return h + '</div>';
   }
   function termFooter() {
-    return `<div class="panel hw-term"><h3>📖 繳交扣分與新學期</h3><p>截止後只要仍未繳交，就會持續每天扣 ${LATE_PER} 分（不足一天以一天計），不會因截止超過一週或一個月而停止。結束收件後項目移出時間軸，之後以每日 0.4 分計算。補交後停止增加，已產生的遲交扣分仍保留。</p><p>新學期開始時，由導師按「新學期重新計算」：解除既有項目的繳交扣分，舊項目移入前學期紀錄；原繳交紀錄保留。之後新增的項目重新開始計算。此操作只處理繳交功能。</p>${H?.termResetAt?`<p class="muted small">上次重算：${fmt(H.termResetAt)}</p>`:''}${A.isTeacher()?'<button class="btn btn--danger" data-hw="newTerm">新學期重新計算</button>':''}</div>`;
+    return `<div class="panel hw-term"><h3>📖 繳交扣分、結案與保留期限</h3><p>截止後未交者每天扣 ${LATE_PER} 分（不足一天以一天計），持續到補交或教師結案。第一次段考前未交的項目，會延續到第二、第三次段考；每次統計都計入截至統計日的累計扣分，不因切換段考或統計起日而歸零。補交後停止增加，已產生的扣分保留。</p><p>只有導師可以結案：保留原本累計扣分，再對結案當下未交者各一次扣 3 分；之後不再收件、不再增加每日扣分。</p><p>已截止且全員交齊的項目會自動收折到下方，從截止日或最後補交日較晚者起保留兩個月，再自動刪除收件項目；必要計分紀錄保留，歷史扣分不會因此消失。</p><p>只有新學期開始，由導師按「新學期重新計算」才解除舊學期繳交扣分，不能用來切換段考統計。</p>${H?.termResetAt?`<p class="muted small">上次重算：${fmt(H.termResetAt)}</p>`:''}${A.isTeacher()?'<button class="btn btn--danger" data-hw="newTerm">新學期重新計算</button>':''}</div>`;
   }
   function render() {
     const root = $('#hwRoot');
@@ -108,7 +111,7 @@
     h += timelineHtml(items);
     const now = Date.now(), active = items.filter(x => trackedHomework(x, now)), old = items.filter(x => !trackedHomework(x, now));
     h += active.map(cardHtml).join('');
-    if (old.length) h += `<details class="panel"><summary><b>歷史項目／前學期紀錄（${old.length}）</b></summary>${old.map(cardHtml).join('')}</details>`;
+    if (old.length) h += `<details class="panel"><summary><b>已交齊／已結案／前學期紀錄（${old.length}）</b></summary>${old.map(cardHtml).join('')}</details>`;
     root.innerHTML = h + termFooter();
   }
 
@@ -183,9 +186,9 @@
       <div class="lv-views">${[['all', '全部'], ['no', '還沒交'], ['yes', '已交']].map(([k, t]) => `<button type="button" data-act="hwF" data-v="${k}" aria-pressed="${f === k}">${t}</button>`).join('')}</div>
       <div class="hw-grid">${show.map(k => {
         const d = isDone(k), t = x.done[k], late = !d && st === 'late', lateDone = !x.previousTerm && d && t && t > deadline(x);
-        return `<button type="button" class="hw-nm${d ? ' done' : ''}${late ? ' late' : ''}" data-act="hwTog" data-k="${esc(k)}"><b>${esc(A.parseKey(k).name || k)}</b><span>${esc(A.parseKey(k).code || '')}${d ? (lateDone ? `・遲交${lateDays(x, t)}天 ${minus(x, t)}` : '・✓') : late ? `・逾期${lateDays(x)}天 ${minus(x)}` : ''}</span></button>`;
+        return `<button type="button" class="hw-nm${d ? ' done' : ''}${late ? ' late' : ''}" data-act="hwTog" data-k="${esc(k)}"${x.finalized ? ' disabled' : ''}><b>${esc(A.parseKey(k).name || k)}</b><span>${esc(A.parseKey(k).code || '')}${d ? (lateDone ? `・遲交${lateDays(x, t)}天 ${minus(x, t)}` : '・✓') : late ? `・逾期${lateDays(x)}天 ${minus(x,Date.now(),k)}` : ''}</span></button>`;
       }).join('') || '<p class="muted small">沒有人。</p>'}</div>
-      <p class="muted small">點名字就可以切換「交了／沒交」，會自動儲存。</p>`;
+      <p class="muted small">${x.finalized ? '已結案，名單僅供查閱，不再收件。' : '點名字就可以切換「交了／沒交」，會自動儲存。'}</p>`;
     return h;
   }
   function openTick(id, filter = 'all') {
@@ -205,6 +208,7 @@
     if (act === 'hwF') { tick.filter = b.dataset.v; repaintTick(); return; }
     if (act !== 'hwTog') return;
     const x = H.items.find(y => y.id === tick.id), k = b.dataset.k;
+    if (x.finalized) return;
     tick.pending[k] = !(k in tick.pending ? tick.pending[k] : !!x.done[k]);
     repaintTick();
     clearTimeout(tick.timer);
@@ -243,7 +247,7 @@
     if (!x) return;
     if (act === 'open') { if (x.people) openTick(x.id, stage(x) === 'late' ? 'no' : 'all'); return; }
     if (act === 'closeCollection') {
-      if (!await A.ask('結束收件後，項目會移出時間軸，未交者從此刻起每日扣 0.4 分。','結束收件',true)) return;
+      if (!await A.ask(`結案後不再收件。保留累計扣分，並對目前未交的 ${x.total-x.n} 位同學各一次扣 3 分；之後停止每日扣分。確定結案？`,'教師結案',true)) return;
       b.disabled = true;
       try { H = await A.api('homeworkCollection',{id:x.id,close:true}); render(); }
       catch (error) { toast(error.message); b.disabled = false; }
@@ -280,7 +284,7 @@
   // ── 測試模式：存在這台裝置 ──
   const prevTest = A.testSeatApi;
   A.testSeatApi = async (action, p = {}) => {
-    if (!['getHomework', 'resetHomeworkTerm', 'saveHomework', 'delHomework', 'markHomework', 'remindHomework'].includes(action)) return prevTest ? prevTest(action, p) : null;
+    if (!['getHomework', 'homeworkCollection', 'resetHomeworkTerm', 'saveHomework', 'delHomework', 'markHomework', 'remindHomework'].includes(action)) return prevTest ? prevTest(action, p) : null;
     const KEY = 'indoor.hw.v1.test', all = store.get(KEY, []);
     const T = A.D.teacherLabel || '導師', me = A.isTeacher() ? T : A.me();
     const mgr = A.isTeacher() || A.isStaff() || A.jobsOf(me || '').roles.length > 0;
@@ -294,14 +298,15 @@
       else all.push({ id: 'h' + Date.now().toString(36), name: it.name, by: me, to: it.to || me, start: it.start, end: it.end, target: it.target, note: it.note, done: {}, list });
     }
     if (action === 'delHomework') all.splice(all.indexOf(find(p.id)), 1);
-    if (action === 'markHomework') { const x = find(p.id); Object.entries(p.changes).forEach(([k, v]) => { if (v) x.done[k] ||= Date.now(); else delete x.done[k]; }); }
+    if (action === 'homeworkCollection') { const x = find(p.id); if (!A.isTeacher()) throw new Error('只有導師可以結案或更改收件人'); if(p.close && !x.finalized) { x.legacyClosedAt=x.closedAt||0; x.closedAt=x.finalAt=Date.now(); x.finalized=true; x.finalMissing=targets(x.target,x.list).filter(k=>!x.done[k]).length; } else if(!p.close) x.to=p.to; }
+    if (action === 'markHomework') { const x = find(p.id); if(x.finalized)throw new Error('已結案，不再收件'); Object.entries(p.changes).forEach(([k, v]) => { if (v) x.done[k] ||= Date.now(); else delete x.done[k]; }); }
     if (action === 'remindHomework') { const x = find(p.id); return { ok: true, sent: targets(x.target, x.list).filter(k => !x.done[k]).length }; }
     store.set(KEY, all);
     const items = all.map(x => {
-      const people = targets(x.target, x.list), base = { ...x, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === me || A.isTeacher() };
+      const people = targets(x.target, x.list), base = { ...x, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === me || A.isTeacher(), canClose:A.isTeacher() && !x.finalized };
       if (mgr) return { ...base, people };
       if (!people.includes(me)) return null;
-      const { done, ...rest } = base; return { ...rest, forMe: true, myDone: done[me] || 0 };
+      const { done, ...rest } = base; return { ...rest, forMe: true, myFinalPenalty:!!x.finalized && !done[me], myDone: done[me] || 0 };
     }).filter(Boolean).sort((a, b) => a.end - b.end);
     return { ok: true, items, manager: mgr,canReset:A.isTeacher(),termResetAt:store.get(KEY+'.term',0),me, now: Date.now(), ver: 3 };
   };

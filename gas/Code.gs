@@ -1663,7 +1663,7 @@ function changeView(who) {
 
 // ── 📥 各項作業與繳交資料追蹤：導師、幹部（小老師）設定繳交項目和時間，勾選誰交了；逾期標示、LINE 報表、站內信提醒 ──
 const SHEET_HW = '繳交追蹤';
-const HEAD_HW = ['編號', '名稱', '建立者', '開始', '截止', '對象', '說明', '已交', '建立時間', '狀態', '交給', '指定名單', '結束收件時間'];
+const HEAD_HW = ['編號', '名稱', '建立者', '開始', '截止', '對象', '說明', '已交', '建立時間', '狀態', '交給', '指定名單', '結束收件時間', '結案資料'];
 const HW_BOT = '📥 繳交提醒';
 const HW_TARGET = { all: '全班', data: '資料科', mm: '多媒科', custom: '指定同學' };
 const hwSheet = () => textSheet(SHEET_HW, HEAD_HW, [1, 2, 3, 6, 7, 8, 10, 11, 12]);
@@ -1673,24 +1673,62 @@ function hwRows() {
   if (!sh || sh.getLastRow() < 2) return [];
   const ms = v => (v instanceof Date ? v.getTime() : Number(v) || 0);
   return sh.getRange(2, 1, sh.getLastRow() - 1, HEAD_HW.length).getValues().map((r, i) => {
-    let done = {}, list = [];
+    let done = {}, list = [], finalized = null;
     try { done = JSON.parse(r[7] || '{}') || {}; } catch (e) { /* 壞掉就當作沒人交 */ }
     try { list = JSON.parse(r[11] || '[]') || []; } catch (e) { /* 沒有指定名單 */ }
+    try { finalized = JSON.parse(r[13] || 'null'); } catch (e) { /* 舊版尚未結案 */ }
     return { row: i + 2, id: String(r[0]), name: String(r[1]), by: String(r[2]), start: ms(r[3]), end: ms(r[4]), target: String(r[5]) || 'all', note: String(r[6]), done: done, t: ms(r[8]), status: String(r[9]),
-      to: String(r[10] || '') || String(r[2]), list: list, closedAt: ms(r[12]) };
+      to: String(r[10] || '') || String(r[2]), list: list, finalized: finalized, closedAt: ms(r[12]) };
   }).filter(x => x.id && x.status !== '刪除');
 }
 function hwTargets(target, students, list) {
   students = students || getStudents().students;
   return students.filter(k => target === 'custom' ? (list || []).indexOf(k) >= 0 : target === 'data' ? /^料/.test(k) : target === 'mm' ? /^多/.test(k) : true);
 }
+// 全部繳交且已截止：從截止／最後補交日較晚者起，保留兩個曆月。
+function homeworkArchiveAt(item, students) {
+  const people = hwTargets(item.target, students, item.list);
+  if (people.some(k => !item.done[k])) return 0;
+  const at = Math.max(item.end, ...people.map(k => Number(item.done[k]) || 0));
+  const d = new Date(at), day = d.getDate();
+  d.setDate(1); d.setMonth(d.getMonth() + 2);
+  const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+  d.setDate(Math.min(day, last));
+  return d.getTime();
+}
+const HW_ARCHIVE_HEAD = ['項目編號', '扣分計算紀錄'];
+function homeworkArchivedRows() {
+  const sheet = getSS().getSheetByName('繳交扣分封存');
+  if (!sheet || sheet.getLastRow() < 2) return [];
+  return sheet.getRange(2, 1, sheet.getLastRow() - 1, 2).getValues().map(r => {
+    try { return JSON.parse(r[1]); } catch (e) { return null; }
+  }).filter(Boolean);
+}
+function homeworkCleanup() {
+  withLock(() => {
+    const students = getStudents().students, now = Date.now();
+    const expired = hwRows().filter(x => { const at = homeworkArchiveAt(x, students); return at && at <= now; });
+    if (!expired.length) return;
+    const archive = textSheet('繳交扣分封存', HW_ARCHIVE_HEAD, [1, 2]);
+    const saved = new Set(homeworkArchivedRows().map(x => x.id));
+    expired.sort((a,b) => b.row-a.row).forEach(x => {
+      // 刪除收件項目前先保留必要計分資料，避免自動清理使歷史扣分消失。
+      if (!saved.has(x.id)) {
+        const record = {id:x.id,name:x.name,to:x.to,end:x.end,target:'custom',list:hwTargets(x.target,students,x.list),done:x.done,closedAt:x.closedAt,finalized:x.finalized};
+        archive.appendRow([x.id, JSON.stringify(record)]); saved.add(x.id);
+      }
+      hwSheet().deleteRow(x.row);
+    });
+  });
+}
 function getHomework(who) {
+  homeworkCleanup();
   const rows = hwRows(), canManage = canHw(who);
   const mgr = canManage || rows.some(x => x.to === who.key), me = who.teacher ? '' : who.key, students = getStudents().students;
   const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));
   const items = rows.map(x => {
     const people = hwTargets(x.target, students, x.list);
-    const base = { closedAt:x.closedAt, canClose:!!(who.teacher || x.to === me), previousTerm:prior.has(x.id),id: x.id, name: x.name, by: x.by, to: x.to, start: x.start, end: x.end, target: x.target, note: x.note, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === (who.teacher ? CONFIG.TEACHER_NAME : who.key) || !!who.teacher };
+    const base = { finalized:!!x.finalized, legacyClosedAt:x.finalized ? x.finalized.legacyClosedAt : x.closedAt, finalAt:x.finalized ? x.finalized.at : 0, finalMissing:x.finalized ? x.finalized.missing.length : 0, myFinalPenalty:!!(x.finalized && x.finalized.missing.includes(me)), archiveAt:homeworkArchiveAt(x,students), closedAt:x.closedAt, canClose:!!who.teacher && !x.finalized, previousTerm:prior.has(x.id),id: x.id, name: x.name, by: x.by, to: x.to, start: x.start, end: x.end, target: x.target, note: x.note, total: people.length, n: people.filter(k => x.done[k]).length, mine: x.by === (who.teacher ? CONFIG.TEACHER_NAME : who.key) || !!who.teacher };
     if (canManage || x.to === me) return Object.assign(base, { people: people, done: x.done, list: x.list });
     if (people.indexOf(me) < 0) return null;
     return Object.assign(base, { forMe: true, myDone: x.done[me] || 0 });
@@ -1700,7 +1738,7 @@ function getHomework(who) {
 function resetHomeworkTerm(who) {
   if(!who.teacher)throw new Error('只有導師可以啟動新學期重新計算');
   withLock(()=>{
-    const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));hwRows().forEach(x=>prior.add(x.id));
+    const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));hwRows().concat(homeworkArchivedRows()).forEach(x=>prior.add(x.id));
     controlSave('HW_PRIOR_ITEMS',[...prior]);PropertiesService.getScriptProperties().setProperty('HW_TERM_RESET_AT',String(Date.now()));
     controlAudit(who,'繳交新學期重新計算','','前學期 '+prior.size+' 個項目解除扣分，紀錄保留');
   });return getHomework(who);
@@ -1721,13 +1759,14 @@ function saveHomework(who, it) {
     if (it.id) {
       const x = hwRows().find(r => r.id === String(it.id));
       if (!x) throw new Error('找不到這個項目');
+      if (x.finalized) throw new Error('已結案，不能修改收件項目');
       if (!who.teacher && x.by !== by) throw new Error('只有建立的人和導師可以修改');
       sh.getRange(x.row, 2).setValue(name);
       sh.getRange(x.row, 4, 1, 4).setValues([[new Date(start), new Date(end), target, note]]);
       sh.getRange(x.row, 11, 1, 2).setValues([[to || x.to, JSON.stringify(list)]]);
     } else {
       const at = sh.getLastRow() + 1;
-      sh.getRange(at, 1, 1, HEAD_HW.length).setValues([[Utilities.getUuid().slice(0, 8), name, by, new Date(start), new Date(end), target, note, '{}', new Date(), '', to || by, JSON.stringify(list), '']]);
+      sh.getRange(at, 1, 1, HEAD_HW.length).setValues([[Utilities.getUuid().slice(0, 8), name, by, new Date(start), new Date(end), target, note, '{}', new Date(), '', to || by, JSON.stringify(list), '', '']]);
       if (!sh.getRange(1, 11).getValue()) sh.getRange(1, 11, 1, 2).setValues([['交給', '指定名單']]).setFontWeight('bold').setBackground('#ede7fb');   // 舊的工作表補上欄位名稱
       sh.getRange(at, 4, 1, 2).setNumberFormat('yyyy/mm/dd hh:mm');
     }
@@ -1750,6 +1789,7 @@ function markHomework(who, id, changes) {
     const x = hwRows().find(r => r.id === String(id));
     if (!x) throw new Error('找不到這個項目');
     if (!canHw(who) && x.to !== who.key) throw new Error('只有導師、幹部和收件人可以勾選');
+    if (x.finalized) throw new Error('此項目已結案，不再收件');
     const now = Date.now();
     Object.keys(changes || {}).forEach(k => { if (changes[k]) { if (!x.done[k]) x.done[k] = now; } else delete x.done[k]; });
     hwSheet().getRange(x.row, 8).setValue(JSON.stringify(x.done));
@@ -1763,10 +1803,12 @@ function homeworkCollection(who, request) {
     if (!item) throw new Error('找不到這個項目');
     const sheet = hwSheet();
     if (request.close === true) {
-      if (!who.teacher && item.to !== who.key) throw new Error('只有導師或負責收件的人可以結束收件');
-      if (!item.closedAt) {
-        sheet.getRange(1, 13).setValue(HEAD_HW[12]);
-        sheet.getRange(item.row, 13).setValue(new Date());
+      if (!who.teacher) throw new Error('只有導師可以結案');
+      if (!item.finalized) {
+        const at = Date.now(), missing = hwTargets(item.target, null, item.list).filter(k => !item.done[k]);
+        // 一次儲存結案時間與未交快照：重送請求不會重複加扣。
+        sheet.getRange(1, 13, 1, 2).setValues([[HEAD_HW[12], HEAD_HW[13]]]);
+        sheet.getRange(item.row, 13, 1, 2).setValues([[new Date(at), JSON.stringify({at:at,missing:missing,legacyClosedAt:item.closedAt || 0})]]);
       }
     } else {
       if (!who.teacher) throw new Error('只有導師可以更改收件人');
@@ -1785,24 +1827,35 @@ function homeworkLateDays(item, stop) {
   return {total:Math.max(0, Math.ceil((stop - end) / 864e5)), weighted:regular + 2 * doubled};
 }
 
-function hwLatePenalties(rst) {
-  const per = Number(CONFIG.HW_LATE_PER) || 0.2, students = getStudents().students, now = Date.now(), out = [];
-  const prior=new Set(controlRead('HW_PRIOR_ITEMS',[]));
-  hwRows().forEach(x => {
-    if (!x.end || prior.has(x.id)) return;
+function hwLatePenalties(rst, asOf) {
+  const per = Number(CONFIG.HW_LATE_PER) || 0.2, students = getStudents().students;
+  const now = Math.min(Date.now(), asOf === undefined ? Infinity : asOf), out = [];
+  const prior = new Set(controlRead('HW_PRIOR_ITEMS', []));
+  const seen = new Set();
+  hwRows().concat(homeworkArchivedRows()).forEach(x => {
+    if (!x.end || prior.has(x.id) || seen.has(x.id)) return;
+    seen.add(x.id);
+    const final = x.finalized && x.finalized.at <= now ? x.finalized : null;
+    const legacyAt = x.finalized ? x.finalized.legacyClosedAt : x.closedAt;
     hwTargets(x.target, students, x.list).forEach(k => {
-      const {total:days, weighted} = homeworkLateDays(x, x.done[k] || now);
-      if (days <= 0) return;
-      out.push({ key: k, days: days, p: -Math.round(weighted * per * 100) / 100, name: x.name, to: x.to, end: x.end, done: !!x.done[k] });
+      const stop = Math.min(x.done[k] || now, now, final ? final.at : Infinity);
+      const {total:days, weighted} = homeworkLateDays(Object.assign({}, x, {closedAt:legacyAt}), stop);
+      const extra = final && final.missing.includes(k) ? 3 : 0;
+      if (days <= 0 && !extra) return;
+      out.push({ key:k, days:days, p:-Math.round((weighted*per+extra)*100)/100, extra:extra, finalized:!!final, name:x.name, to:x.to, end:x.end, done:!!x.done[k] && x.done[k]<=now });
     });
   });
   return out;
+}
+function homeworkPenaltyText(x) {
+  return '「' + x.name + '」' + (x.done ? '遲交 ' : '逾期未交 ') + x.days + ' 天' + (x.extra ? '；結案未交一次扣 3 分' : '') + (x.finalized ? '（已結案，停止每日扣分）' : '');
 }
 /** 發站內信提醒還沒交的同學（同一個項目 10 分鐘內只能發一次） */
 function remindHomework(who, id) {
   const x = hwRows().find(r => r.id === String(id));
   if (!x) throw new Error('找不到這個項目');
   if (!canHw(who) && x.to !== who.key) throw new Error('只有導師、幹部和收件人可以提醒');
+  if (x.finalized) throw new Error('已結案，不再收件或提醒補交');
   const cache = CacheService.getScriptCache(), ck = 'hw:remind:' + x.id;
   if (cache.get(ck)) throw new Error('10 分鐘內已經提醒過了，請稍後再發');
   const deadline = x.closedAt ? Math.min(x.end,x.closedAt) : x.end;
@@ -3529,7 +3582,7 @@ function pointsBoard(who) {
   try {
     hwLatePenalties(rst).forEach(x => {
       if (!mine(x.key)) return;
-      out.push({ key: x.key, p: x.p, cat: '繳交', reason: '「' + x.name + '」' + (x.done ? '遲交 ' : '逾期未交 ') + x.days + ' 天（每天 −' + (Number(CONFIG.HW_LATE_PER) || 0.2) + '）', by: x.to, t: x.end,
+      out.push({ key: x.key, p: x.p, cat: '繳交', reason: homeworkPenaltyText(x), by: x.to, t: x.end,
         day: Utilities.formatDate(new Date(x.end), tz, 'yyyy/MM/dd'), time: Utilities.formatDate(new Date(x.end), tz, 'MM/dd'), check: false });
     });
   } catch (e) { /* 繳交資料讀不到就先不算 */ }
@@ -3601,11 +3654,11 @@ function computeScores() {
   } catch (e) { Logger.log('請假逾期扣分計算失敗：' + e); }
   // 繳交追蹤：逾期每天扣分，算進「其他」
   try {
-    hwLatePenalties(rst).forEach(x => {
-      if (x.end < fromT || x.end > toT) return;
+    hwLatePenalties(rst, toT).forEach(x => {
+      if (x.end > toT && !x.extra) return;
       const s = pts[x.key] || (pts[x.key] = { clean: 0, order: 0, other: 0, list: [] });
       s.other = Math.round((s.other + x.p) * 100) / 100;
-      s.list.push({ t: x.end, text: Utilities.formatDate(new Date(x.end), CONFIG.TIMEZONE, 'M/d') + ' 繳交' + x.p + ' 「' + x.name + '」' + (x.done ? '遲交 ' : '逾期未交 ') + x.days + ' 天' });
+      s.list.push({ t: x.end, text: Utilities.formatDate(new Date(x.end), CONFIG.TIMEZONE, 'M/d') + ' 繳交' + x.p + ' ' + homeworkPenaltyText(x) });
     });
   } catch (e) { Logger.log('繳交逾期扣分計算失敗：' + e); }
   // 導師填的段考成績：先讀出來（依 科別＋座號＋姓名），重寫時放回去
@@ -5021,6 +5074,7 @@ function weeklyCompleted(rows, key, week) {
   return rows.some(r => String(r[1]) === key && String(r[5]) === key && Number(r[2]) >= 1 && r[6] instanceof Date && scoreWeek(r[6]) === week);
 }
 function weeklyCadreTick() {
+  try { homeworkCleanup(); } catch (e) { Logger.log('繳交保留期限清理：' + e); }
   withLock(() => {
     const props = PropertiesService.getScriptProperties();
     if (Date.now() - Number(props.getProperty('WEEKLY_LAST_TICK') || 0) < 5 * 60e3) return;

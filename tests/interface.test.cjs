@@ -147,8 +147,8 @@ test('homework timeline keeps every incomplete item even months after deadline',
  const now=Date.now(),items=Array.from({length:8},(_,i)=>({id:'old'+i,name:'未交項目'+i,start:now-100*864e5,end:now-60*864e5,n:i,total:10}));
  const html=c.timelineHtml(items);assert.equal((html.match(/class="hwt-row/g)||[]).length,8);assert.match(html,/8 項/);assert.match(html,/逾期未交/);
  assert.equal(c.tracked({end:now-60*864e5,n:10,total:10},now),false);
- assert.equal(c.tracked({end:now-60*864e5,forMe:true,myDone:null},now),true);
- assert.equal(c.tracked({end:now-60*864e5,forMe:true,myDone:now},now),false);
+ assert.equal(c.tracked({end:now-60*864e5,forMe:true,myDone:null,n:0,total:1},now),true);
+ assert.equal(c.tracked({end:now-60*864e5,forMe:true,myDone:now,n:1,total:1},now),false);
 });
 
 
@@ -181,4 +181,16 @@ test('downloaded portraits render immediately even when another seat request fai
  const s=read('seats.js'),events=[];const c=vm.createContext({faces:{'料01':{t:1}},decos:{},weather:[],K:{},store:{set(){}},catalogP:Promise.resolve(),saveFaces(){},setTimeout(){},A:{api:async(action,p)=>{assert.equal(p.have['料01'],undefined);return {faces:{'料01':{t:1,d:'data:image/png;base64,AA==' }},codes:['料01']};},emit:e=>events.push(e)}});
  vm.runInContext(s.slice(s.indexOf('  async function loadFaces()'),s.indexOf('  let facesLoaded')),c);
  assert.equal(await c.loadFaces(),true);assert.ok(events.includes('faces'));assert.match(c.faces['料01'].d,/^data:image/);
+});
+
+test('completed expired items fold immediately; teacher closure stops timeline and UI penalty growth',()=>{
+ const s=read('homework.js'),now=Date.now(),c=vm.createContext({Date,esc,LATE_PER:0.2});
+ vm.runInContext(s.slice(s.indexOf('  const deadline ='),s.indexOf('  // 還沒交的人'))+';globalThis.minus=minus;globalThis.lateDays=lateDays;',c);
+ const x={end:now-3*864e5,finalized:true,finalAt:now-2*864e5,legacyClosedAt:0,done:{},myFinalPenalty:true};
+ assert.equal(c.minus(x), '−3.2'); assert.equal(c.minus(x,now+100*864e5),'−3.2'); assert.equal(c.lateDays(x),1);
+ vm.runInContext(s.slice(s.indexOf('  const hasMissing ='),s.indexOf('  function cardHtml'))+';globalThis.tracked=trackedHomework;',c);
+ assert.equal(c.tracked({end:now-1,n:2,total:2},now),false);
+ assert.equal(c.tracked({end:now+864e5,n:2,total:2},now),true);
+ assert.equal(c.tracked({...x,n:0,total:2},now),false);
+ assert.match(s,/結案（未交各扣 3 分）/);assert.match(s,/每次統計都計入截至統計日/);
 });
