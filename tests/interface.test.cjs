@@ -194,3 +194,17 @@ test('completed expired items fold immediately; teacher closure stops timeline a
  assert.equal(c.tracked({...x,n:0,total:2},now),false);
  assert.match(s,/結案（未交各扣 3 分）/);assert.match(s,/每次統計都計入截至統計日/);
 });
+
+test('cleaning leave is separate from the seat daily leave map and refreshes on date changes',async()=>{
+ const source=read('app.js'),snippet=source.slice(source.indexOf('  let leaveMap ='),source.indexOf('  // 單位的狀態'));
+ let day='2026/11/24';
+ const c=vm.createContext({settings:{gasUrl:'test'},TEST:false,fmtDate:()=>day,App:{emit(){}},api:async()=>({leaves:{'料01新名字':['病假 第1節～第4節'],'多02學生':['病假 第6節']},cleaningLeaves:{'多02學生':['病假 第6節']}})});
+ vm.runInContext(snippet+';globalThis.service={loadLeaves,onLeave,onCleaningLeave};',c);
+ await c.service.loadLeaves();
+ assert.ok(c.service.onLeave('料1舊名字')); assert.equal(c.service.onCleaningLeave('料1舊名字'),null);
+ assert.ok(c.service.onCleaningLeave('多０２'));
+ day='2026/11/25'; assert.equal(c.service.onCleaningLeave('多02學生'),null);
+ const clean=source.slice(source.indexOf('  // 單位的狀態'),source.indexOf('  // ── 測試模式'));
+ assert.ok(source.includes('u0.owners.filter(onCleaningLeave)'));
+ assert.ok(source.includes('if (onCleaningLeave(o)) return toast'));
+});

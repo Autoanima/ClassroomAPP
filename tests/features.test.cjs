@@ -567,3 +567,13 @@ test('early teacher finalization charges -3 without inventing overdue days',()=>
   t.c.homeworkCollection({teacher:true},{id:'early',close:true});
   const penalty=t.c.hwLatePenalties(0)[0];assert.equal(penalty.p,-3);assert.equal(penalty.days,0);
 });
+
+test('cleaning pauses only for leave covering period 6 while daily leave information stays complete',()=>{
+ const t=setup('2026-11-24T06:00:00Z'),d='2026/11/24';
+ const leave=(key,fromP,toP,from=d,to=d,status='已登記')=>({key,fromP,toP,from,to,status,type:'病假'});
+ t.c.leaveRows=()=>[leave('morning',1,4),leave('fifth',5,5),leave('sixth',6,6),leave('seventh',7,7),leave('whole',0,7),leave('multiMorning',6,4,'2026/11/23',d),leave('multiAfternoon',6,4,d,'2026/11/25'),leave('interior',7,1,'2026/11/23','2026/11/25'),leave('cancelled',6,6,d,d,'已取消')];
+ const r=t.c.cleanLeaves(d);
+ assert.equal(Object.keys(r.leaves).length,8);
+ assert.deepEqual(Object.keys(r.cleaningLeaves).sort(),['interior','multiAfternoon','sixth','whole'].sort());
+ assert.ok(r.leaves.morning); assert.ok(!r.cleaningLeaves.morning);
+});

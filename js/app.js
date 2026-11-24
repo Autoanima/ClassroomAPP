@@ -257,19 +257,21 @@
   }
 
   // ── 今天請假的同學：檢查視窗裡變灰色、不能登記 ──
-  let leaveMap = {}, leaveDay = '', leaveAt = 0, leaveError = '', leaveLoading = null;
+  let leaveMap = {}, cleaningLeaveMap = {}, leaveDay = '', leaveAt = 0, leaveError = '', leaveLoading = null;
   // 座位表可能保留舊姓名或只存座號；以科別＋座號核對同一位同學。
   const leaveCode = k => {
     const m = String(k || '').normalize('NFKC').replace(/\s+/g, '').match(/^(\D+?)(\d+)/);
     return m ? m[1] + Number(m[2]) : '';
   };
-  const onLeave = o => {
+  const lookupLeave = (o, map) => {
     if (leaveDay !== fmtDate(new Date())) return null;
-    if (leaveMap[o]) return leaveMap[o];
+    if (map[o]) return map[o];
     const code = leaveCode(o);
-    const key = code && Object.keys(leaveMap).find(k => leaveCode(k) === code);
-    return key ? leaveMap[key] : null;
+    const key = code && Object.keys(map).find(k => leaveCode(k) === code);
+    return key ? map[key] : null;
   };
+  const onLeave = o => lookupLeave(o, leaveMap);
+  const onCleaningLeave = o => lookupLeave(o, cleaningLeaveMap);
   const leaveState = () => ({ date: leaveDay, leaves: leaveDay === fmtDate(new Date()) ? leaveMap : {}, loading: !!leaveLoading, error: leaveError });
   async function loadLeaves(after, force = false) {
     if (!settings.gasUrl && !TEST) return;
@@ -281,7 +283,7 @@
       try {
         const r = await api('cleanLeaves', { date: day });
         if (!r.leaves || typeof r.leaves !== 'object' || Array.isArray(r.leaves)) throw new Error('請假資料格式不正確，請確認後端部署已更新');
-        leaveMap = r.leaves; leaveDay = day; leaveAt = Date.now();
+        leaveMap = r.leaves; cleaningLeaveMap = r.cleaningLeaves && typeof r.cleaningLeaves === 'object' && !Array.isArray(r.cleaningLeaves) ? r.cleaningLeaves : {}; leaveDay = day; leaveAt = Date.now();
       } catch (err) { leaveError = err.message || '無法讀取今日請假'; }
     })();
     App.emit('leaves');
@@ -298,7 +300,7 @@
       if (xs.some(x => x.base === '不好')) st = 'bad';
       else if (xs.some(x => x.base === '有瑕疵')) st = 'flaw';
       else if (xs.some(x => x.absent)) st = 'absent';
-      else if (xs.length >= u.owners.filter(o => !onLeave(o)).length) st = 'good';
+      else if (xs.length >= u.owners.filter(o => !onCleaningLeave(o)).length) st = 'good';
       else st = 'partial';
     }
     return { st, issue: false, note: (r.note || '').trim(), photos: r.photos || [] };
@@ -663,12 +665,12 @@
       if (s.st !== 'none') el.classList.add('st-' + s.st);
       // 地圖資訊開關：「不好」的地方顯示負責人和詳細說明
       const u0 = unitOf[it.id] || it;
-      const away = u0.owners.filter(onLeave);
+      const away = u0.owners.filter(onCleaningLeave);
       let cross = el.querySelector(':scope > .leave-pause');
       if (away.length) {
         if (!cross) { cross = document.createElement('span'); cross.className = 'leave-pause'; el.appendChild(cross); }
-        cross.textContent = '⏸︎'; cross.title = away.map(o => o + '：' + onLeave(o).join('、')).join('；');
-        cross.setAttribute('aria-label', '請假，暫停掃地工作：' + cross.title);
+        cross.textContent = '⏸︎'; cross.title = away.map(o => o + '：' + onCleaningLeave(o).join('、')).join('；');
+        cross.setAttribute('aria-label', '14:00～15:00 請假，暫停掃地工作：' + cross.title);
       } else cross?.remove();
       let mi = el.querySelector(':scope > .minfo');
       const showInfo = ui.mapInfo && s.st === 'bad' && (!u0.group || u0.items[0].id === it.id);
@@ -960,8 +962,8 @@
     h += `<h3>清潔程度</h3><div class="owners">`;
     if (!item.owners.length) h += `<p class="empty">尚未指定負責同學。請導師到「工作分配」分頁設定。</p>`;
     item.owners.forEach(o => {
-      const lv = onLeave(o);
-      if (lv) { h += `<div class="owner-row on-leave"><div class="owner-name">${esc(o)}<span class="lv-tag">📝 今天請假：${esc(lv.join('、'))}</span></div><p class="muted small">請假中，不用登記「好／不好／未出席」。</p></div>`; return; }
+      const lv = onCleaningLeave(o);
+      if (lv) { h += `<div class="owner-row on-leave"><div class="owner-name">${esc(o)}<span class="lv-tag">📝 14:00～15:00 請假：${esc(lv.join('、'))}</span></div><p class="muted small">掃地時段請假，暫停工作，不用登記「好／不好／未出席」。</p></div>`; return; }
       h += `<div class="owner-row"><div class="owner-name">${esc(o)}${histHtml(o, r)}</div><div class="seg" role="group" aria-label="${esc(o)} 清潔程度">`;
       const x = stOf(r, o);
       STATUSES.forEach(s => {
@@ -1130,7 +1132,7 @@
       ensureSession();
       const r = rec(item.id);
       const o = b.dataset.owner, s = b.dataset.st, cur = stOf(r, o);
-      if (onLeave(o)) return toast(`${nm2(o)} 今天請假，不用登記`);
+      if (onCleaningLeave(o)) return toast(`${nm2(o)} 14:00～15:00 請假，暫停掃地工作`);
       r.absent ||= {};
       if (r.status[o] === '未出席') r.status[o] = '';                         // 舊資料
       if (s === '未出席') r.absent[o] = !cur.absent;                           // 未出席：單獨切換
@@ -1322,12 +1324,13 @@
     if (action === 'setOutdoorSheet') throw new Error('測試模式不會連結外掃試算表');
     if (action === 'uploadPhoto') throw new Error('測試模式不會上傳照片');
     if (action === 'cleanLeaves') {
-      const d = payload.date, P = p => (+p === 0 ? '早自習' : `第${p}節`), leaves = {};
+      const d = payload.date, P = p => (+p === 0 ? '早自習' : `第${p}節`), leaves = {}, cleaningLeaves = {};
       store.get('indoor.leave.v1.test', []).filter(x => x.status !== '已取消' && x.from <= d && x.to >= d).forEach(x => {
         const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? P(x.fromP) : `${x.from === d ? P(x.fromP) : '早上'}～${x.to === d ? P(x.toP) : '放學'}`;
         (leaves[x.key] ||= []).push(`${x.type} ${when}`);
+        if ((x.from === d ? Number(x.fromP) : 0) <= 6 && (x.to === d ? Number(x.toP) : 7) >= 6) (cleaningLeaves[x.key] ||= []).push(`${x.type} ${when}`);
       });
-      return { ok: true, date: d, leaves };
+      return { ok: true, date: d, leaves, cleaningLeaves, cleaningWindow: '14:00～15:00' };
     }
     if (action === 'checkHistory') {
       const all = store.get('indoor.live.test', {}), rank = { '': 0, '好': 1, '有瑕疵': 2, '不好': 3 }, hist = {};
@@ -1992,7 +1995,7 @@
     });
     s += `</svg>`;
     const edit = !check && canRoster();
-    const nameBtn = (key, name, sub) => `<button type="button" class="od-nm${name ? '' : ' empty'}${name && name === settings.me ? ' me' : ''}"${edit ? ` data-od="${key}"` : ' tabindex="-1"'}><b>${name && onLeave(name) ? `<span class="od-leave-pause" title="${esc(name + '：' + onLeave(name).join('、'))}">⏸︎</span>` : esc(name || '未設定')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
+    const nameBtn = (key, name, sub) => `<button type="button" class="od-nm${name ? '' : ' empty'}${name && name === settings.me ? ' me' : ''}"${edit ? ` data-od="${key}"` : ' tabindex="-1"'}><b>${name && onCleaningLeave(name) ? `<span class="od-leave-pause" title="${esc(name + '：' + onCleaningLeave(name).join('、'))}">⏸︎</span>` : esc(name || '未設定')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
     const box = ([x, y, w, h]) => `left:${pct(x - vx, vw)};top:${pct(y, H)};width:${pct(w, vw)};height:${pct(h, H)}`;
     let c = '';
     OUT_ITEMS.forEach(it => {

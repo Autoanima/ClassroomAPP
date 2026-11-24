@@ -3275,14 +3275,17 @@ function cleanBonusTick() {
 }
 /** 掃地檢查：某一天請假的同學（給檢查的人；只有假別和節次，沒有說明和假卡）→ { 同學: ['病假 第1節～第4節', …] } */
 function cleanLeaves(date) {
-  const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {}, ignored = ignoredStudents();
+  const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {}, cleaning = {}, ignored = ignoredStudents();
   leaveRows().forEach(x => {
     if (ignored.has(x.key) || x.status === '已取消' || !x.key || x.from > d || x.to < d) return;
     const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? PERIOD(x.fromP)
       : (x.from === d ? PERIOD(x.fromP) : '早上') + '～' + (x.to === d ? PERIOD(x.toP) : '放學');
     (out[x.key] = out[x.key] || []).push(x.type + ' ' + when);
+    // 掃地時段 14:00～15:00 對應第 6 節；跨日請假只看當天涵蓋的節次。
+    const first = x.from === d ? Number(x.fromP) : 0, last = x.to === d ? Number(x.toP) : 7;
+    if (first <= 6 && last >= 6) (cleaning[x.key] = cleaning[x.key] || []).push(x.type + ' ' + when);
   });
-  return { ok: true, date: d, leaves: out };
+  return { ok: true, date: d, leaves: out, cleaningLeaves: cleaning, cleaningWindow: '14:00～15:00' };
 }
 
 // ── ⚔️ 擂台賽：同學互相挑戰（英文單字／日文五十音）；雙方接受後同時開始，同一組題目、每題 5 秒，
