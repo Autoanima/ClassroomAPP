@@ -208,3 +208,12 @@ test('cleaning leave is separate from the seat daily leave map and refreshes on 
  assert.ok(source.includes('u0.owners.filter(onCleaningLeave)'));
  assert.ok(source.includes('if (onCleaningLeave(o)) return toast'));
 });
+
+test('leave calendar and period totals skip Saturday and Sunday',()=>{
+ const s=read('leave.js'),c=vm.createContext({Date,A:{fmtDate:d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`}});
+ vm.runInContext(s.slice(s.indexOf('  const schoolDay ='),s.indexOf('  const isT ='))+s.slice(s.indexOf('  function periods(x) {'),s.indexOf('  A.refreshLeave'))+s.slice(s.indexOf('  function dayRange(x, d) {'),s.indexOf('  // 第 1～7 節橫向'))+';globalThis.schoolDay=schoolDay;',c);
+ const row={from:'2026/11/27',to:'2026/11/30',fromP:5,toP:2};
+ assert.equal(c.periods(row),5);assert.equal(c.dayRange(row,'2026/11/28'),null);assert.equal(c.dayRange(row,'2026/11/29'),null);
+ assert.equal(c.periods({from:'2026/11/28',to:'2026/11/29',fromP:1,toP:7}),0);
+ assert.equal(c.schoolDay('2026-11-30'),true);assert.equal(c.schoolDay('2026-11-28'),false);
+});

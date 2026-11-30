@@ -3276,6 +3276,8 @@ function cleanBonusTick() {
 /** 掃地檢查：某一天請假的同學（給檢查的人；只有假別和節次，沒有說明和假卡）→ { 同學: ['病假 第1節～第4節', …] } */
 function cleanLeaves(date) {
   const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {}, cleaning = {}, ignored = ignoredStudents();
+  const dayOfWeek = Number(Utilities.formatDate(Utilities.parseDate(d, CONFIG.TIMEZONE, 'yyyy/MM/dd'), CONFIG.TIMEZONE, 'u'));
+  if (dayOfWeek > 5) return {ok:true,date:d,leaves:{},cleaningLeaves:{},cleaningWindow:'14:00～15:00'};
   leaveRows().forEach(x => {
     if (ignored.has(x.key) || x.status === '已取消' || !x.key || x.from > d || x.to < d) return;
     const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? PERIOD(x.fromP)
@@ -4109,7 +4111,17 @@ function leaveCardDeadline(item, records) {
   return Utilities.parseDate(dutyDateAdd(day, 1), CONFIG.TIMEZONE, 'yyyy/MM/dd').getTime();
 }
 
+function assertLeaveSchoolDays(from, to) {
+  [from, to].forEach(value => {
+    if (!/^\d{4}\/\d\d\/\d\d$/.test(String(value))) throw new Error('請選擇日期');
+    const date = new Date(String(value).replace(/\//g, '-') + 'T12:00:00+08:00');
+    if (isNaN(date.getTime()) || ymd(date) !== value) throw new Error('請選擇有效日期');
+    const weekday = Number(Utilities.formatDate(date, CONFIG.TIMEZONE, 'u'));
+    if (weekday > 5) throw new Error('星期六、日不需登記請假，請選擇週一至週五的上課日');
+  });
+}
 function assertLeaveAvailable(records, item, exceptId) {
+  assertLeaveSchoolDays(item.from, item.to);
   const from = item.from + ':' + item.fromP, to = item.to + ':' + item.toP;
   if (records.some(row => row.key === item.key && row.id !== exceptId && row.status !== '已取消' &&
     row.from + ':' + row.fromP <= to && row.to + ':' + row.toP >= from)) {
@@ -4181,6 +4193,7 @@ function prepareLeave(key, r, students) {
   const from = String(r.from || ''), to = String(r.to || from);
   const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));   // 早自習＝0，第 1～7 節（沒有第 8 節）
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
+  assertLeaveSchoolDays(from, to);
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
   return {key,type,from,fromP,to,toP,note:String(r.note || '').trim().slice(0,200)};
 }
@@ -4282,6 +4295,7 @@ function editLeave(who, id, r) {
   const from = String(r.from || ''), to = String(r.to || from);
   const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
+  assertLeaveSchoolDays(from, to);
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
   const note = String(r.note || '').trim().slice(0, 200);
   withLock(() => {

@@ -1324,6 +1324,8 @@
     if (action === 'setOutdoorSheet') throw new Error('測試模式不會連結外掃試算表');
     if (action === 'uploadPhoto') throw new Error('測試模式不會上傳照片');
     if (action === 'cleanLeaves') {
+      const wd = new Date(payload.date.replace(/\//g,'-')+'T12:00').getDay();
+      if (wd === 0 || wd === 6) return {ok:true,date:payload.date,leaves:{},cleaningLeaves:{}};
       const d = payload.date, P = p => (+p === 0 ? '早自習' : `第${p}節`), leaves = {}, cleaningLeaves = {};
       store.get('indoor.leave.v1.test', []).filter(x => x.status !== '已取消' && x.from <= d && x.to >= d).forEach(x => {
         const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? P(x.fromP) : `${x.from === d ? P(x.fromP) : '早上'}～${x.to === d ? P(x.toP) : '放學'}`;

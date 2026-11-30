@@ -577,3 +577,16 @@ test('cleaning pauses only for leave covering period 6 while daily leave informa
  assert.deepEqual(Object.keys(r.cleaningLeaves).sort(),['interior','multiAfternoon','sixth','whole'].sort());
  assert.ok(r.leaves.morning); assert.ok(!r.cleaningLeaves.morning);
 });
+
+test('weekend leave endpoints and absence are rejected; Friday through Monday remains valid',()=>{
+ const t=setup('2026-11-30T00:00:00Z');
+ assert.throws(()=>t.c.assertLeaveSchoolDays('2026/11/28','2026/11/28'),/星期六、日/);
+ assert.throws(()=>t.c.assertLeaveSchoolDays('2026/11/29','2026/11/30'),/星期六、日/);
+ assert.throws(()=>t.c.assertLeaveSchoolDays('2026/11/27','2026/11/29'),/星期六、日/);
+ assert.doesNotThrow(()=>t.c.assertLeaveSchoolDays('2026/11/27','2026/11/30'));
+ assert.throws(()=>t.c.assertLeaveSchoolDays('2026/02/30','2026/03/02'),/有效日期/);
+ assert.throws(()=>t.c.recordAbsence({teacher:true},{key:'student',date:'2026/11/28'}),/星期六、日/);
+ t.c.leaveRows=()=>[{key:'student',from:'2026/11/27',to:'2026/11/30',fromP:1,toP:7,type:'病假',status:'已登記'}];
+ assert.equal(Object.keys(t.c.cleanLeaves('2026/11/28').leaves).length,0);
+ assert.equal(Object.keys(t.c.cleanLeaves('2026/11/30').leaves).length,1);
+});
