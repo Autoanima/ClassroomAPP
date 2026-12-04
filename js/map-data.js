@@ -167,8 +167,8 @@ window.MAP_DATA = {
   outdoor: {
     label: '外掃區',
     inspectors: [
-      { id: 'I1', label: '外掃監督A', zone: 'S' },
-      { id: 'I2', label: '外掃監督B', zone: 'N' },
+      { id: 'I1', label: '外掃北區檢查人員', zone: 'N' },
+      { id: 'I2', label: '外掃南區檢查人員', zone: 'S' },
     ],
     jobs: [
       { id: 'J01', title: '公佈欄玻璃 1、公佈欄玻璃 2', short: '公佈欄玻璃', slots: 1, zone: 'S' },
@@ -185,7 +185,7 @@ window.MAP_DATA = {
       { id: 'J12', title: '牆壁地板掃拖 2', short: '地板掃拖', slots: 2, zone: 'N' },
     ],
     // 外掃檢查可以點的物件：代號、名稱和外掃 App 相同；hit＝點選範圍（原圖橫式座標，比物件大一點，方便手指點）
-    // zone：S 南區（外掃監督A）、N 北區（外掃監督B）
+    // zone：S 南區（檢查人員2）、N 北區（檢查人員1）
     items: [
       { id: 'S-glass-w1', name: '公佈欄玻璃', no: 1, zone: 'S', job: 'J01', hit: [196, 274, 87, 30] },
       { id: 'S-glass-w2', name: '公佈欄玻璃', no: 2, zone: 'S', job: 'J01', hit: [365, 274, 86, 30] },

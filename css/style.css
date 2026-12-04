@@ -2577,3 +2577,24 @@ table.pb tfoot td { border-bottom: 0; font-weight: 700; }
 }
 
 @media(max-width:360px) { .duty-chip:not(.empty) .duty-title { display: none; } }
+
+/* 檢查人員入口與座位頭像近況 */
+.checker-roster { display:grid; gap:10px; margin:10px 0; padding:12px; }
+.checker-roster>div { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
+.checker-person { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:14px; }
+.checker-person .btn { padding:5px 9px; font-size:13px; }
+.fz-card.fz-student { width:min(94vw,460px); max-height:92dvh; overflow-y:auto; cursor:default; }
+.fz-student .fz-face { width:min(48vw,200px); margin:auto; }
+.seat-snapshot { text-align:left; margin-top:12px; font-size:14px; }
+.snap-today { background:var(--bg); border-radius:10px; padding:10px; }
+.snap-title { display:block; margin:12px 0 6px; }
+.snap-today small,.snap-row small { display:block; color:var(--muted); }
+.snap-days { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:5px; }
+.snap-days>span { display:flex; flex-direction:column; align-items:center; border:1px solid var(--line); border-radius:8px; padding:5px 2px; }
+.snap-days b { font-size:13px; overflow-wrap:anywhere; }
+.seat-snapshot details { border-top:1px solid var(--line); margin-top:10px; padding-top:8px; }
+.snap-row { display:flex; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); align-items:baseline; }
+.snap-row time { flex:0 0 42px; color:var(--muted); font-size:12px; }
+.snap-row>span { overflow-wrap:anywhere; }
+
+.fz-student>[data-profile-close] { float:right; }

@@ -217,3 +217,17 @@ test('leave calendar and period totals skip Saturday and Sunday',()=>{
  assert.equal(c.periods({from:'2026/11/28',to:'2026/11/29',fromP:1,toP:7}),0);
  assert.equal(c.schoolDay('2026-11-30'),true);assert.equal(c.schoolDay('2026-11-28'),false);
 });
+
+test('treasurer permissions follow current roster even with an old student login or renamed student',()=>{
+ const s=read('app.js'),line=s.split('\n').find(x=>x.includes('const canPoints ='));
+ const c=vm.createContext({settings:{me:'多09舊姓名',role:'student'},roster:{cadres:{'多09林綺岳':['總務']}},isTeacher:()=>false,isGuest:()=>false,canCheckOut:()=>false,ALL_SLOTS:[],inspectorName:()=>'',leaveCode:k=>(String(k).match(/^\\D+\\d+/)||[])[0]||''});
+ c.leaveCode=k=>String(k).match(/^\D+\d+/)?.[0]||'';
+ vm.runInContext(line+';globalThis.can=canPoints;',c);assert.equal(c.can(),true);
+ c.settings.me='多10同學';assert.equal(c.can(),false);c.isGuest=()=>true;c.settings.me='多09舊姓名';assert.equal(c.can(),false);
+});
+test('portrait summary escapes record text and displays all ten cleaning days',()=>{
+ const s=read('seats.js'),c=vm.createContext({esc});
+ vm.runInContext(s.slice(s.indexOf('  function snapshotHtml('),s.indexOf('  async function loadSeatSnapshot')),c);
+ const data={todayLeave:[{type:'病假'}],todayPeriods:[1,2],days:Array.from({length:10},(_,i)=>({date:'2026/12/'+String(i+1).padStart(2,'0'),school:true,good:1,leave:[]})),points:[{date:'2026/12/04',p:-1,cat:'其他',reason:'<script>bad</script>',by:'導師'}]};
+ const html=c.snapshotHtml(data);assert.equal((html.match(/<span title=/g)||[]).length,10);assert.match(html,/2 節/);assert.ok(!html.includes('<script>'));assert.match(html,/出缺席登記/);
+});

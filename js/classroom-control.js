@@ -53,8 +53,8 @@
     const roster = A.roster(), existing = jobs?.defs || [], old = Object.fromEntries(existing.map(x => [x.id, x]));
     const defs = A.D.jobs.filter(j => !j.fixed).map(j => ({ id: 'in:' + j.id, name: '內掃：' + j.title, cap: j.slots }));
     if (roster?.outdoor) (A.D.outdoor?.jobs || []).forEach(j => defs.push({ id: 'out:' + j.id, name: '外掃：' + (roster.outdoor.labels?.[j.id] || j.title), cap: j.slots }));
-    if(roster?.outdoor)for(const id of ['I1','I2'])defs.push({id:'out:'+id,name:'外掃檢查人員 '+id.slice(-1),cap:1});
-    return defs.map(d => old[d.id] || d);
+    if(roster?.outdoor)for(const id of ['I1','I2'])defs.push({id:'out:'+id,name:id.endsWith('1')?'外掃北區檢查人員':'外掃南區檢查人員',cap:1});
+    return defs.map(d => ({...(old[d.id] || d),name:d.id==='out:I1'?'外掃北區檢查人員':d.id==='out:I2'?'外掃南區檢查人員':(old[d.id]?.name||d.name)}));
   }
   function capacityHtml(defs, required, saved, fixed=0) {
     const sum=prefix=>defs.filter(d=>d.id.startsWith(prefix)).reduce((n,d)=>n+(Number(d.cap)||0),0);
@@ -219,7 +219,7 @@
     }
     if(c.act?.startsWith('jobs')) {
       const s=state.jobs;
-      if(s.defs.length&&A.SIM)for(const id of ['out:I1','out:I2'])if(!s.defs.some(d=>d.id===id))s.defs.push({id,name:'外掃檢查人員 '+id.slice(-1),cap:1});
+      if(s.defs.length&&A.SIM)for(const id of ['out:I1','out:I2'])if(!s.defs.some(d=>d.id===id))s.defs.push({id,name:id.endsWith('1')?'外掃北區檢查人員':'外掃南區檢查人員',cap:1});
       if(!s.defs.length) { s.defs=defaultDefs();const missing=A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0);if(A.SIM&&missing>0&&s.defs.length)(s.defs.find(d=>/玻璃/.test(d.name))||s.defs[0]).cap+=missing; }
       if(c.act==='jobsConfig'){if(!A.isTeacher())throw new Error('只有導師可設定');if(s.open)throw new Error('請先停止選填');s.defs=c.defs.filter(d=>/^(in|out):J\d+$|^out:I[12]$/.test(d.id)).map(d=>({...d,cap:/^out:I[12]$/.test(d.id)?1:Math.max(0,Math.min(44,Math.floor(Number(d.cap)||0)))}));}
       if(c.act==='jobsStart'){if(!A.isTeacher())throw new Error('只有導師可開放');if(s.open)throw new Error('請先停止本輪選填');if(s.defs.reduce((n,d)=>n+d.cap,0)<A.students().length-fixedDemo().length)throw new Error(`總名額不足：目前 ${s.defs.reduce((n,d)=>n+d.cap,0)} 個名額；需選填 ${A.students().length-fixedDemo().length} 人，還差 ${A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0)} 個名額。請調整並儲存。`);const r=await A.testSeatApi('rankOrder',{exam:c.exam});s.order=r.order.filter(k=>!fixedDemo().includes(k));s.turn=0;s.picks={};s.open=true;s.session='demo-'+Date.now();s.appliedAt=0;}

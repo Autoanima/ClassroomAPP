@@ -113,7 +113,7 @@ const SHEET_POINTS = '加扣分紀錄';
 const HEAD_POINTS = ['日期', '同學', '分數', '類別', '理由', '登記人', '登記時間', '編號'];
 
 // 學生（身分證字號登入）可以用的動作
-const SHOP_OK = { homeworkCollection:1, sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
+const SHOP_OK = { studentSnapshot:1, homeworkCollection:1, sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
 const STUDENT_OK = Object.assign({ classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
 // 幹部（自己的身分證字號登入）可以用的動作；環保股長另外可以做掃地檢查
 const CADRE_OK = Object.assign({ classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
@@ -147,6 +147,7 @@ function doPost(e) {
       if (!v) return json({ ok: false, error: '登入已過期，請重新登入', code: 'session' });
       const m = v.match(/^([SCG])\|(.*)$/);
       who = m ? { role: m[1], key: m[2] } : { role: 'S', key: v };
+      if (who.role !== 'G') { const code = faceCode(who.key), current = code && getStudents().students.find(k => faceCode(k) === code); if(current) who.key = current; }
       if (who.role !== 'G' && ignoredStudents().has(who.key)) return json({ok:false,error:'此帳號已暫停參與班務',code:'session'});
       const ok = who.role === 'G' ? GUEST_OK[req.action]
         : who.role === 'C' ? CADRE_OK[req.action] || (CHECKER_OK[req.action] && isInspector(who.key))
@@ -157,6 +158,7 @@ function doPost(e) {
       who = { teacher: true, key: CONFIG.TEACHER_NAME };
     }
     switch (req.action) {
+      case 'studentSnapshot': return json(studentSnapshot(who, req.key));
       case 'ping': return json(ping());
       case 'getRoster': return json({ ok: true, roster: rosterWithOutdoor(), grade: PropertiesService.getScriptProperties().getProperty('CLASS_GRADE') || '' });
       case 'getLeave': return json(getLeave(who));
@@ -804,11 +806,11 @@ function courseHelperRoles(key) {
   return Object.keys(helpers).filter(c => Array.isArray(helpers[c]) && helpers[c].indexOf(key) >= 0)
     .map(c => c + '小老師');
 }
-/** 外掃監督（外掃試算表的 I1 南區、I2 北區）→ 職位名稱 */
+/** 外掃監督（外掃試算表的 I1 北區、I2 南區）→ 職位名稱 */
 function outdoorRoles(key) {
   const o = getOutdoor();
   if (!o) return [];
-  const names = { I1: '外掃監督A', I2: '外掃監督B' };
+  const names = { I1: '外掃北區檢查人員', I2: '外掃南區檢查人員' };
   return Object.keys(o.inspectors).filter(id => o.inspectors[id] === key).map(id => names[id] || '外掃檢查人');
 }
 /** 可以做掃地檢查：環保股長（內掃）或外掃監督 */
@@ -844,6 +846,45 @@ function staffLogin(pw, unified = false) {
     return { ok: true, role: 'student', sid: newSession('S', key), me: key, roles: [], roster: rosterWithOutdoor() };
   }
   return { ok: true, role: 'cadre', sid: newSession('C', key), me: key, roles: roles, roster: rosterWithOutdoor() };
+}
+
+/** 頭像近況：僅導師、可評分幹部與本人可讀，沒有假卡、備註或身分證資料。 */
+function studentSnapshot(who, requested) {
+  if (!who || who.role === 'G') throw new Error('請先登入班級帳號');
+  const students=getStudents().students, code=faceCode(requested);
+  const key = students.find(k=>k===requested) || (code && students.find(k=>faceCode(k)===code));
+  if (!key) throw new Error('找不到這位同學');
+  if (!who.teacher && who.key !== key && !canScoreKey(who.key)) throw new Error('僅導師、評分幹部或本人可查看紀錄');
+  const today = ymd(new Date()), dates = Array.from({length:10},(_,i)=>dutyDateAdd(today,i-9));
+  const days = dates.map(date=>({date:date,good:0,flaw:0,bad:0,absent:0,leave:[],periods:[],school:dutySchoolDay(date)}));
+  const byDate = Object.fromEntries(days.map(d=>[d.date,d]));
+  const dailyPeriods = Object.fromEntries(dates.map(d=>[d,new Set()]));
+  leaveRows().filter(x=>x.key===key && x.status!=='已取消').forEach(x=>days.forEach(d=>{
+    if (!d.school || d.date<x.from || d.date>x.to) return;
+    const a=d.date===x.from?x.fromP:0,b=d.date===x.to?x.toP:7;
+    const entry={type:x.type,fromP:a,toP:b}; d.leave.push(entry);
+    for(let p=Math.max(1,a);p<=Math.min(7,b);p++)dailyPeriods[d.date].add(p);
+  }));
+  const live=getSS().getSheetByName(SHEET_LIVE);
+  if(live && live.getLastRow()>1) {
+    const latest={};
+    live.getRange(2,1,live.getLastRow()-1,3).getValues().forEach(r=>{
+      const date=r[0] instanceof Date?ymd(r[0]):String(r[0]),d=byDate[date];if(!d || !d.school)return;
+      const rec=arenaJson(r[2]);if(!rec)return;
+      const status=(rec.status||{})[key]||'',absent=!!(rec.absent||{})[key]||status==='未出席';
+      latest[date+'|'+String(r[1])]={d:d,status:status,absent:absent};
+    });
+    Object.values(latest).forEach(x=>{if(x.status==='好')x.d.good++;if(x.status==='有瑕疵')x.d.flaw++;if(x.status==='不好')x.d.bad++;if(x.absent)x.d.absent++;});
+  }
+  days.forEach(d=>{d.periods=[...dailyPeriods[d.date]].sort((a,b)=>a-b);});
+  const ps=getSS().getSheetByName(SHEET_POINTS),points=[];
+  if(ps && ps.getLastRow()>1)ps.getRange(2,1,ps.getLastRow()-1,HEAD_POINTS.length).getValues().forEach(r=>{
+    if(String(r[1]).trim()!==key)return;const date=r[0] instanceof Date?ymd(r[0]):String(r[0]);
+    if(date<dates[0] || date>today)return;
+    points.push({date:date,p:Number(r[2])||0,cat:String(r[3]),reason:String(r[4]),by:String(r[5]),t:r[6] instanceof Date?r[6].getTime():0});
+  });
+  points.sort((a,b)=>b.date.localeCompare(a.date)||b.t-a.t);
+  return {ok:true,key:key,today:today,days:days,points:points.slice(0,12),todayLeave:byDate[today].leave,todayPeriods:byDate[today].periods};
 }
 
 // ── 加扣分：導師與幹部登記，一定要有理由 ──
@@ -2078,7 +2119,7 @@ function getPets(who) {
   sp.filter(r => r.use === '使用孵蛋器').forEach(r => { boosts[r.target] = (boosts[r.target] || 0) + 1; });
   // 🚗 交通工具：每隻寵物的設定＋每位主人擁有的種類
   const rm = rideMap(), rides = {}, owned = {}, meK = who.teacher ? CONFIG.TEACHER_NAME : who.key;
-  rows.filter(x => x.status === '寵物').forEach(x => { if (rm[x.id]) rides[x.id] = rm[x.id]; if (!owned[x.owner]) owned[x.owner] = ridesOf(sp, x.owner); });
+  rows.filter(x => x.status === '寵物').forEach(x => { if (!owned[x.owner]) owned[x.owner] = ridesOf(sp, x.owner); if (rm[x.id] && owned[x.owner].includes(rm[x.id].v)) rides[x.id] = rm[x.id]; });
   if (!owned[meK]) owned[meK] = ridesOf(sp, meK);
   const rim = rideImgMap(), rideImgs = {};
   Object.keys(rim).forEach(k => { if (owned[k.split('|')[0]] && owned[k.split('|')[0]].indexOf(k.split('|')[1]) >= 0) rideImgs[k] = rim[k]; });
@@ -2204,8 +2245,9 @@ function petRide(who, id, r) {
   if (x.status !== '寵物') throw new Error('孵化成寵物以後才能搭交通工具');
   const v = String(r.v || '');
   if (v && !PET_RIDES[v]) throw new Error('沒有這種交通工具');
-  if (v && !who.teacher && ridesOf(spendRows(), x.owner).indexOf(v) < 0) throw new Error('你還沒有' + PET_RIDES[v] + '，請先到商店購買');
+  if (v && ridesOf(spendRows(), x.owner).indexOf(v) < 0) throw new Error('主人尚未持有' + PET_RIDES[v] + '，請先購買或明確贈送；設定不會贈送交通工具');
   withLock(() => {
+    if(v && !ridesOf(spendRows(),x.owner).includes(v))throw new Error('主人已不再持有這個交通工具');
     const m = rideMap();
     if (!v) delete m[x.id];
     else m[x.id] = { v: v, show: r.show !== false, route: RIDE_ROUTES[v].indexOf(String(r.route)) >= 0 ? String(r.route) : RIDE_ROUTES[v][0] };
@@ -5420,7 +5462,7 @@ function adminRemoveItem(who, c) {
   });
   return shopState(who);
 }
-function workDefinitions() { const defs=controlRead('WORK_DEFS',[]);if(defs.length)for(const id of ['out:I1','out:I2'])if(!defs.some(d=>d.id===id))defs.push({id,name:'外掃檢查人員 '+id.slice(-1),cap:1});return defs; }
+function workDefinitions() { const defs=controlRead('WORK_DEFS',[]);defs.forEach(d=>{if(d.id==='out:I1')d.name='外掃北區檢查人員';if(d.id==='out:I2')d.name='外掃南區檢查人員';});if(defs.length)for(const id of ['out:I1','out:I2'])if(!defs.some(d=>d.id===id))defs.push({id,name:id==='out:I1'?'外掃北區檢查人員':'外掃南區檢查人員',cap:1});return defs; }
 function workFixedKeys() {
   const students = getStudents().students;
   const configured = getRoster().inspectors?.I1;

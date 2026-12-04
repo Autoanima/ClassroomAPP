@@ -198,7 +198,7 @@
     return out;
   };
   const jobOwners = id => jobById[id]?.fixed ? [...jobById[id].fixed] : (roster?.jobs?.[id] || []).filter(Boolean);
-  // 誰可以檢查哪裡：導師＝全部；環保股長＝內掃；外掃監督A／B＝外掃南區／北區
+  // 誰可以檢查哪裡：導師＝全部；環保股長＝內掃；外掃檢查人員1／2＝外掃北區／南區
   const outZone = () => {
     if (isTeacher()) return '';
     const O = roster?.outdoor;
@@ -208,7 +208,7 @@
   const canCheckIn = () => isTeacher() || (isCadre() && D.inspectorSlots.some(s => inspectorName(s.id) === settings.me));
   const canCheckOut = () => !!roster?.outdoor && outZone() != null;
   const isChecker = () => canCheckIn() || canCheckOut();
-  const canPoints = () => isTeacher() || canCheckOut() || (isCadre() && (ALL_SLOTS.some(s => inspectorName(s.id) === settings.me) || !!roster?.cadres?.[settings.me] || Object.values(roster?.courseHelpers || {}).some(keys => Array.isArray(keys) && keys.includes(settings.me))));
+  const canPoints = () => !isGuest() && (isTeacher() || canCheckOut() || Object.keys(roster?.cadres || {}).some(k=>leaveCode(k)===leaveCode(settings.me)) || ALL_SLOTS.some(s=>inspectorName(s.id) && leaveCode(inspectorName(s.id))===leaveCode(settings.me)) || Object.values(roster?.courseHelpers || {}).some(keys=>Array.isArray(keys)&&keys.some(k=>leaveCode(k)===leaveCode(settings.me))));
   const checkable = it => (it.area === 'in' ? canCheckIn() : canCheckOut() && (!outZone() || it.zone === outZone()));
   const scopeUnits = () => UNITS.filter(u => checkable(u.items[0]));
   // 某位同學的掃地工作與幹部職位
@@ -833,12 +833,19 @@
   }
 
   // ── 內掃區／外掃區切換 ──
+  function renderInspectorRoster() {
+    const box=$('#cleanInspectors');if(!box)return;
+    const groups=[{title:'內掃區檢查人員',rows:[['環保股長',inspectorName('I1')]]},{title:'外掃區檢查人員',rows:[['北區負責人',roster?.outdoor?.inspectors?.I1],['南區負責人',roster?.outdoor?.inspectors?.I2]]}];
+    box.innerHTML=groups.map(g=>`<div><b>${g.title}</b>${g.rows.map(([role,key])=>`<span class="checker-person">${esc(role)}：${esc(key||'尚未設定')}${key&&isTeacher()?`<button class="btn" data-score-checker="${esc(key)}">⚖️ 加扣分</button>`:''}</span>`).join('')}</div>`).join('');
+  }
+  $('#cleanInspectors')?.addEventListener('click',e=>{const b=e.target.closest('[data-score-checker]');if(b&&isTeacher())App.openPoints?.([b.dataset.scoreChecker]);});
   function renderArea() {
     const both = (canCheckIn() && canCheckOut()) || isViewer();
     if (!isViewer()) {
       if (!canCheckIn() && canCheckOut()) ui.area = 'out';
       if (!canCheckOut() && !isTeacher()) ui.area = 'in';
     }
+    renderInspectorRoster();
     $('#areaSw').hidden = !both && !isTeacher();
     $('.foot-hint').innerHTML = isViewer() ? '點地圖上的地方，可以看到是誰負責打掃。' : '點地圖上的物件或地板即可記錄。<br>按右下角「匯出報表」彙整並通知。';
     document.querySelectorAll('#areaSw [data-area]').forEach(b => b.setAttribute('aria-selected', b.dataset.area === ui.area));
@@ -2488,7 +2495,7 @@
       const r = await api('getRoster');
       if (r.grade !== undefined) { store.set(GRADE_KEY, r.grade); paintTitle(r.grade); }
       if (applyRoster(r.roster)) {
-        renderMap('clean'); renderJobs();
+        renderMap('clean'); renderJobs(); showTab(ui.tab);
         if (sheetMode?.kind === 'item') rerenderItem(sheetMode.id);
         if (announce) toast('工作分配已更新');
         if (isCadre() && !TEST && !canPoints() && !canCheckOut()) {

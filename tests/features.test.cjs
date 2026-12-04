@@ -590,3 +590,37 @@ test('weekend leave endpoints and absence are rejected; Friday through Monday re
  assert.equal(Object.keys(t.c.cleanLeaves('2026/11/28').leaves).length,0);
  assert.equal(Object.keys(t.c.cleanLeaves('2026/11/30').leaves).length,1);
 });
+
+test('teacher pet equipment requires the owner inventory and never grants a vehicle implicitly',()=>{
+ const t=setup();t.c.petRows=()=>[{id:'pet',owner:'student',status:'寵物'}];t.c.getPets=()=>({ok:true});
+ assert.throws(()=>t.c.petRide({teacher:true},'pet',{v:'car'}),/主人尚未持有/);
+ assert.equal(t.spend.length,0);
+ t.spend.push({who:'student',use:'寵物交通工具',target:'car',t:Date.now()});
+ assert.equal(t.c.petRide({teacher:true},'pet',{v:'car'}).ok,true);
+ assert.equal(t.spend.length,1);assert.equal(JSON.parse(t.props.PET_RIDE).pet.v,'car');
+ assert.throws(()=>t.c.petRide({key:'other'},'pet',{v:'car'}),/只有寵物的主人/);
+});
+test('student portrait summarizes exactly ten dates including today with current cleaning and private attendance',()=>{
+ const t=setup('2026-12-04T08:00:00Z');
+ const live=t.eval('liveSheet()');
+ live.appendRow(['2026/12/04','unit1',JSON.stringify({status:{student:'不好'}})]);
+ live.appendRow(['2026/12/04','unit1',JSON.stringify({status:{student:'好'}})]);
+ live.appendRow(['2026/12/03','unit2',JSON.stringify({status:{student:'不好'},absent:{student:true}})]);
+ live.appendRow(['2026/11/24','old',JSON.stringify({status:{student:'不好'}})]);
+ const ps=t.eval('pointsSheet()');ps.appendRow([new t.Date('2026-12-04T00:00:00Z'),'student',-1,'其他','未評分','導師',new t.Date(),'p1']);
+ t.c.leaveRows=()=>[{key:'student',status:'已登記',type:'病假',from:'2026/12/04',to:'2026/12/04',fromP:1,toP:3,note:'不可外洩',cards:['secret']},{key:'student',status:'已確認',type:'曠課',from:'2026/12/03',to:'2026/12/03',fromP:1,toP:1}];
+ const r=t.c.studentSnapshot({teacher:true},'student');
+ assert.equal(r.days.length,10);assert.equal(r.days[0].date,'2026/11/25');
+ assert.equal(r.days[9].date,'2026/12/04');assert.equal(r.days[9].good,1);assert.equal(r.days[9].bad,0);
+ assert.deepEqual([...r.todayPeriods],[1,2,3]);assert.equal(r.points[0].p,-1);
+ assert.ok(!JSON.stringify(r).includes('不可外洩'));assert.ok(!JSON.stringify(r).includes('secret'));
+ assert.throws(()=>t.c.studentSnapshot({key:'other'},'student'),/僅導師/);
+ assert.throws(()=>t.c.studentSnapshot({role:'G',key:'guest'},'student'),/請先登入/);
+ assert.equal(t.c.studentSnapshot({key:'student'},'student').ok,true);
+});
+test('a stale session student name resolves to the current roster key before cadre authorization',()=>{
+ const t=setup();t.c.readSession=()=> 'S|多09舊姓名';t.c.getStudents=()=>({students:['多09林綺岳']});
+ t.c.cadreRoles=k=>k==='多09林綺岳'?['總務']:[];t.c.json=x=>x;t.c.addPoints=(rows,who)=>({ok:true,key:who.key});
+ const r=t.c.doPost({postData:{contents:JSON.stringify({action:'addPoints',sid:'existing',rows:[]})}});
+ assert.equal(r.ok,true);assert.equal(r.key,'多09林綺岳');
+});

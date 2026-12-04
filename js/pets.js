@@ -779,8 +779,8 @@
   }
   // ── 🚗 主人設定：搭哪一種、要不要顯示、怎麼走 ──
   function rideFormHtml(x, cur) {
-    const owned = A.isTeacher() ? Object.keys(RIDES) : (P.owned?.[x.owner] || []);
-    if (!owned.length) return `<p class="muted small">還沒有交通工具。到 🛒 商店的「🚗 寵物的交通工具」購買（每種 ${P.ridePrice || 10} 點，永久保存）。</p>`;
+    const owned = P.owned?.[x.owner] || [];
+    if (!owned.length) return `<p class="muted small">主人尚未持有交通工具；設定不會贈送道具。請到 🛒 商店的「🚗 寵物的交通工具」購買（每種 ${P.ridePrice || 10} 點，永久保存）。</p>`;
     const v = cur.v || '', D = RIDES[v];
     let h = `<div class="ride-pick">${[['', '🚶', '不搭']].concat(owned.filter(k => RIDES[k]).map(k => [k, RIDES[k].ico, RIDES[k].name])).map(([k, ico, n]) =>
       `<button type="button" data-act="rideV" data-v="${k}" aria-pressed="${v === k}">${k ? `<span class="ride-ico">${A.petRideArt(k)}</span>` : `<span class="ride-ico">${ico}</span>`}${n}</button>`).join('')}</div>`;
@@ -1123,6 +1123,8 @@
     if (action === 'petRide') {
       const x = all.find(y => y.id === p.id), v = p.ride?.v || '';
       if (!x || x.status !== '寵物') throw new Error('孵化成寵物以後才能搭交通工具');
+      if (!A.isTeacher() && x.owner!==who)throw new Error('只有主人或導師可以設定');
+      if(v&&!A.rideInventory(store.get('indoor.shopspend.v1.test',[]),x.owner,rv).includes(v))throw new Error('主人尚未持有這個交通工具');
       if (!v) delete rm[x.id]; else rm[x.id] = { v, show: p.ride.show !== false, route: p.ride.route || RIDES[v].routes[0][0] };
       store.set(RK, rm);
     }

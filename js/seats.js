@@ -1403,9 +1403,31 @@
     if (!k) { z.hidden = true; return toast(`${seatName(id)}：空位`); }
     const { code, name } = parseKey(k);
     z.dataset.seat = id;
-    z.innerHTML = `<div class="fz-card"><span class="fz-face">${faceHtml(k)}</span><div class="fz-name"><b>${esc(code.replace(/(\d+)$/, ' $1'))}</b> ${esc(name)}</div><div class="muted small">${seatName(id)}</div></div>`;
+    z.innerHTML = `<div class="fz-card fz-student"><button class="close-btn" data-profile-close aria-label="關閉同學近況">✕</button><span class="fz-face">${faceHtml(k)}</span><div class="fz-name"><b>${esc(code.replace(/(\d+)$/, ' $1'))}</b> ${esc(name)}</div><div class="muted small">${seatName(id)}</div><div id="seatSnapshot" class="seat-snapshot" aria-live="polite">⏳ 讀取近 10 天紀錄…</div>${A.canPoints()?`<button class="btn" data-profile-points="${esc(k)}">⚖️ 加扣分</button>`:''}</div>`;
     z.hidden = false;
     loadHD(code, id);
+    loadSeatSnapshot(k,id);
+  }
+  function snapshotHtml(data) {
+    const types=[...new Set((data.todayLeave||[]).map(x=>x.type))];
+    const dayStatus=d=> !d.school?'休':`${d.good?'✅'+d.good:''}${d.flaw?'△'+d.flaw:''}${d.bad?'❌'+d.bad:''}${d.absent?'🚫'+d.absent:''}`||'⚪';
+    const attendance=(data.days||[]).filter(d=>d.leave?.length);
+    return `<div class="snap-today">📝 今日請假 <b>${data.todayPeriods.length} 節</b> ${types.map(esc).join('、')||'無登記'}${data.todayPeriods.length?`<small>第 ${data.todayPeriods.join('、')} 節</small>`:''}</div>
+      <b class="snap-title">🧹 近 10 天（含今天）</b><div class="snap-days">${data.days.map(d=>`<span title="${esc(d.date)}"><small>${esc(d.date.slice(5))}</small><b>${dayStatus(d)}</b></span>`).join('')}</div>
+      <small class="muted">✅ 好　△ 瑕疵　❌ 不好　🚫 掃地未出席　⚪ 無檢查紀錄</small>
+      <details><summary>📅 出缺席登記（${attendance.length} 天）</summary>${attendance.length?attendance.map(d=>`<div class="snap-row"><time>${esc(d.date.slice(5))}</time><span>${d.leave.map(x=>`${esc(x.type)} ${x.fromP===0?'早自習':`第${x.fromP}節`}～第${x.toP}節`).join('、')}</span></div>`).join(''):'<p class="muted small">近 10 天沒有請假或曠課登記。</p>'}<small class="muted">未登記不代表已確認出席。</small></details>
+      <details open><summary>⚖️ 近期加扣分（近 10 天，最多 12 筆）</summary>${data.points.length?data.points.map(x=>`<div class="snap-row"><time>${esc(x.date.slice(5))}</time><b class="${x.p<0?'minus':'plus'}">${x.p>0?'+':''}${x.p}</b><span>${esc(x.cat)}・${esc(x.reason)}<small>✍️ ${esc(x.by)}</small></span></div>`).join(''):'<p class="muted small">尚無登記紀錄。</p>'}</details>`;
+  }
+  async function loadSeatSnapshot(key,id) {
+    const z=$('#faceZoom');
+    try {
+      const data=A.TEST?{todayPeriods:[],todayLeave:[],points:[],days:Array.from({length:10},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i-9);return {date:A.fmtDate(d),school:d.getDay()>0&&d.getDay()<6,good:0,flaw:0,bad:0,absent:0,leave:[]};})}:await A.api('studentSnapshot',{key});
+      if(z.hidden || z.dataset.seat!==id)return;
+      const host=z.querySelector('#seatSnapshot');if(host)host.innerHTML=snapshotHtml(data);
+    } catch(error) {
+      if(z.hidden || z.dataset.seat!==id)return;
+      const host=z.querySelector('#seatSnapshot');if(host)host.innerHTML=`<p class="muted small">${esc(error.message||'無法讀取近期紀錄')}</p>`;
+    }
   }
   // 放大時換成高畫質的照片（第一次放大才下載，之後記在這支手機）
   const hd = new Map();
@@ -1429,7 +1451,13 @@
     z.hidden = false;
     loadHD('T00', 'T');
   }
-  $('#faceZoom').addEventListener('click', () => { $('#faceZoom').hidden = true; });
+  $('#faceZoom').addEventListener('click', e => {
+    if(e.target.closest('[data-profile-close]')){$('#faceZoom').hidden=true;return;}
+    const b=e.target.closest('[data-profile-points]');
+    if(b){$('#faceZoom').hidden=true;A.openPoints?.([b.dataset.profilePoints]);return;}
+    if(e.target.closest('.fz-student'))return;
+    $('#faceZoom').hidden = true;
+  });
 
   // 抽籤後在座位表上標示
   let hlTimer;
