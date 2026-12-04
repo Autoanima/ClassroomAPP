@@ -2579,10 +2579,15 @@ table.pb tfoot td { border-bottom: 0; font-weight: 700; }
 @media(max-width:360px) { .duty-chip:not(.empty) .duty-title { display: none; } }
 
 /* 檢查人員入口與座位頭像近況 */
-.checker-roster { display:grid; gap:10px; margin:10px 0; padding:12px; }
-.checker-roster>div { display:flex; flex-wrap:wrap; align-items:center; gap:8px 14px; }
-.checker-person { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:14px; }
-.checker-person .btn { padding:5px 9px; font-size:13px; }
+.checker-roster { margin:20px 0 0; padding:14px; }
+.checker-roster h3 { margin:0 0 10px; font-size:15px; color:var(--muted); }
+.checker-list { display:grid; gap:8px; }
+.checker-person { display:grid; grid-template-columns:7em minmax(0,1fr) auto; gap:8px; align-items:center; font-size:14px; }
+.checker-role { color:var(--muted); }
+.checker-name { min-width:0; overflow-wrap:anywhere; }
+.checker-action { justify-self:end; }
+.checker-person .btn { padding:5px 9px; font-size:13px; white-space:nowrap; }
+@media(max-width:380px) { .checker-person { grid-template-columns:6em minmax(0,1fr) auto; gap:5px; font-size:12px; } .checker-person .btn { padding:5px 6px; font-size:12px; } }
 .fz-card.fz-student { width:min(94vw,460px); max-height:92dvh; overflow-y:auto; cursor:default; }
 .fz-student .fz-face { width:min(48vw,200px); margin:auto; }
 .seat-snapshot { text-align:left; margin-top:12px; font-size:14px; }

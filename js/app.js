@@ -835,8 +835,10 @@
   // ── 內掃區／外掃區切換 ──
   function renderInspectorRoster() {
     const box=$('#cleanInspectors');if(!box)return;
-    const groups=[{title:'內掃區檢查人員',rows:[['環保股長',inspectorName('I1')]]},{title:'外掃區檢查人員',rows:[['北區負責人',roster?.outdoor?.inspectors?.I1],['南區負責人',roster?.outdoor?.inspectors?.I2]]}];
-    box.innerHTML=groups.map(g=>`<div><b>${g.title}</b>${g.rows.map(([role,key])=>`<span class="checker-person">${esc(role)}：${esc(key||'尚未設定')}${key&&isTeacher()?`<button class="btn" data-score-checker="${esc(key)}">⚖️ 加扣分</button>`:''}</span>`).join('')}</div>`).join('');
+    const group=ui.area==='out'
+      ? {title:'外掃區檢查人員',rows:[['北區負責人',roster?.outdoor?.inspectors?.I1],['南區負責人',roster?.outdoor?.inspectors?.I2]]}
+      : {title:'內掃區檢查人員',rows:[['環保股長',inspectorName('I1')]]};
+    box.innerHTML=`<h3>${group.title}</h3><div class="checker-list">${group.rows.map(([role,key])=>`<div class="checker-person"><span class="checker-role">${esc(role)}</span><b class="checker-name">${esc(key||'尚未設定')}</b><span class="checker-action">${key&&isTeacher()?`<button class="btn" data-score-checker="${esc(key)}">⚖️ 加扣分</button>`:''}</span></div>`).join('')}</div>`;
   }
   $('#cleanInspectors')?.addEventListener('click',e=>{const b=e.target.closest('[data-score-checker]');if(b&&isTeacher())App.openPoints?.([b.dataset.scoreChecker]);});
   function renderArea() {
