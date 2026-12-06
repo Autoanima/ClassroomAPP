@@ -1495,7 +1495,20 @@ body.ww-open { overflow: hidden; }
 .lv-types { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
 .lv-types button, .lv-views button { border: 1.5px solid var(--line); background: var(--bg); color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 14px; }
 .lv-types button[aria-pressed="true"], .lv-views button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
-.lv-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0 8px; }
+.lv-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(88px,.5fr); gap:10px 10px; align-items:end; }
+.lv-grid .lv-f { min-width:0; margin-top:0; }
+.lv-f input,.lv-f select { width:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+.lv-grid input[type="date"] { display:block; appearance:none; -webkit-appearance:none; min-height:44px; font-size:16px; overflow:hidden; }
+.lv-grid input[type="date"]::-webkit-date-and-time-value { min-width:0; text-align:left; }
+.lv-grid select { min-height:44px; font-size:16px; }
+.lv-date-note { display:block; margin:12px 0 10px; line-height:1.6; }
+.lv-addbox { min-width:0; }
+.lv-addbox .cz-head { align-items:flex-start; }
+.lv-addbox .cz-head b { min-width:0; line-height:1.45; }
+.lv-addbox .cz-head .close-btn { flex-shrink:0; }
+.lv-types { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); }
+.lv-types button { min-width:0; padding:9px 6px; text-align:center; }
+@media(max-width:480px) { .lv-types { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 .lv-views { display: flex; gap: 6px; margin-bottom: 8px; }
 .lv-n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; line-height: 18px; text-align: center; }
 .lv-item { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 8px; display: grid; gap: 5px; }

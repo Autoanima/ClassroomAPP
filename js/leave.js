@@ -97,11 +97,12 @@
         <div class="lv-pick">${A.students().slice().sort(byKey).map(k => `<label><input type="checkbox" value="${esc(k)}" data-lvm="${pre}"> ${esc(nm(k))}</label>`).join('')}</div></div>` : '';
     return `<div class="lv-types">${TYPES.map(t => `<button type="button" data-lv="type" data-pre="${pre}" data-v="${t}" aria-pressed="${t === lvType}">${t}</button>`).join('')}</div>
       ${who}
+      <p class="muted small lv-date-note">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p>
       <div class="lv-grid">
-        <p class="muted small">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p><label class="lv-f"><span>從</span><input type="date" id="${pre}From" value="${day}"></label>
-        <label class="lv-f"><span>&nbsp;</span><select id="${pre}FromP">${pOpt(1)}</select></label>
-        <label class="lv-f"><span>到</span><input type="date" id="${pre}To" value="${day}" min="${day}"></label>
-        <label class="lv-f"><span>&nbsp;</span><select id="${pre}ToP">${pOpt(7)}</select></label>
+        <label class="lv-f"><span>開始日期</span><input type="date" id="${pre}From" value="${day}"></label>
+        <label class="lv-f"><span>開始節次</span><select id="${pre}FromP">${pOpt(1)}</select></label>
+        <label class="lv-f"><span>結束日期</span><input type="date" id="${pre}To" value="${day}" min="${day}"></label>
+        <label class="lv-f"><span>結束節次</span><select id="${pre}ToP">${pOpt(7)}</select></label>
       </div>
       <label class="lv-f"><span>說明（可不填）</span><input type="text" id="${pre}Note" maxlength="200" placeholder="例如：看醫生、家裡有事"></label>
       <p class="muted small">假卡流程：家長簽名 → 導師簽名 → 教官室（特殊情形再送學務處、校長室）。全部簽完後，按「📷 學生上傳假卡」。<br><b>公假</b>：填寫公差單 → 導師簽名 → 教官簽名，完成後由導師確認；公差單照片可以選擇上傳（選填）。</p>
@@ -319,11 +320,12 @@
     const pOpt = sel => PERIODS.map(p => `<option value="${p}"${p === sel ? ' selected' : ''}>${pName(p)}</option>`).join('');
     let h = A.sheetHead('✏️ 修改請假', isT() ? nm(x.key) : '');
     h += `<div class="lv-types" id="edTypes">${TYPES.map(t => `<button type="button" data-act="edType" data-v="${t}" aria-pressed="${t === x.type}">${t}</button>`).join('')}</div>
+      <p class="muted small lv-date-note">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p>
       <div class="lv-grid">
-        <p class="muted small">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p><label class="lv-f"><span>從</span><input type="date" id="edFrom" value="${x.from.replace(/\//g, '-')}"></label>
-        <label class="lv-f"><span>&nbsp;</span><select id="edFromP">${pOpt(x.fromP)}</select></label>
-        <label class="lv-f"><span>到</span><input type="date" id="edTo" value="${x.to.replace(/\//g, '-')}" min="${x.from.replace(/\//g, '-')}"></label>
-        <label class="lv-f"><span>&nbsp;</span><select id="edToP">${pOpt(x.toP)}</select></label>
+        <label class="lv-f"><span>開始日期</span><input type="date" id="edFrom" value="${x.from.replace(/\//g, '-')}"></label>
+        <label class="lv-f"><span>開始節次</span><select id="edFromP">${pOpt(x.fromP)}</select></label>
+        <label class="lv-f"><span>結束日期</span><input type="date" id="edTo" value="${x.to.replace(/\//g, '-')}" min="${x.from.replace(/\//g, '-')}"></label>
+        <label class="lv-f"><span>結束節次</span><select id="edToP">${pOpt(x.toP)}</select></label>
       </div>
       <label class="lv-f"><span>說明</span><input type="text" id="edNote" maxlength="200" value="${esc(x.note || '')}"></label>
       <div class="actions"><button type="button" class="btn btn--primary wide" data-act="edSave" data-id="${esc(x.id)}">儲存修改</button></div>`;
