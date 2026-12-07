@@ -190,6 +190,15 @@ test('an inspector with an existing student session can score both self and clas
   const result=t.c.doPost({postData:{contents:JSON.stringify({sid:'test-session',action:'addPoints',rows})}});
   assert.equal(result.ok,true);assert.equal(t.eval('pointsSheet().getLastRow()'),3);
 });
+
+test('manual scoring preserves fractional credits and deductions and rejects invalid values',()=>{
+  const t=setup();t.c.petLay=()=>0;
+  const row=points=>({student:'student',date:'2026/10/23',points,reason:'工作紀錄'});
+  t.c.addPoints([row(0.1),row(-0.3),row(1.5)],{teacher:true,key:'導師'});
+  assert.deepEqual(Array.from(t.eval('pointsSheet().getRange(2,3,3,1).getValues()'),r=>r[0]),[0.1,-0.3,1.5]);
+  for(const n of [0,NaN,Infinity,-Infinity,101]) assert.throws(()=>t.c.addPoints([row(n)],{teacher:true,key:'導師'}),/有效分數/);
+  assert.equal(t.eval('pointsSheet().getLastRow()'),4);
+});
 test('temporary egg-delivery failure keeps gift entitlement without duplicating the random prize',()=>{
   const t=setup();t.c.boxRows=()=>[{id:'box1',by:'導師'}];t.c.pickBoxReward=()=> '煙火';t.c.petRows=()=>[];
   t.c.petLay=()=>{throw new Error('temporary failure');};

@@ -904,10 +904,10 @@ function addPoints(rows, who) {
   if (!who.teacher && !canScoreKey(who.key)) throw new Error('你已經不在幹部或小老師名單中，不能登記加扣分');
   const now = new Date();
   const clean = rows.map(r => {
-    const p = Math.round(Number(r.points));
+    const p = Number(r.points);
     const reason = String(r.reason || '').trim().slice(0, 100);
     const student = String(r.student || '').trim();
-    if (!student || !p || Math.abs(p) > 100 || !reason) throw new Error('資料不完整：每一筆都要有同學、分數和理由');
+    if (!student || !Number.isFinite(p) || !p || Math.abs(p) > 100 || !reason) throw new Error('資料不完整：每一筆都要有同學、有效分數（大於 0、最多 100，可包含小數）和理由');
     return [toDate(r.date), student, p, String(r.cat || '其他').slice(0, 10), reason, who.key, now, String(r.id || Utilities.getUuid())];
   });
   withLock(() => {

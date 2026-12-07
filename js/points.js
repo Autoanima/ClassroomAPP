@@ -30,7 +30,7 @@
       </div>
       <div class="pt-row"><span class="pt-lbl">分數</span><div class="chips">${[1, 2, 3, 5].map(n =>
         `<button type="button" class="nm${form.pts === n ? ' on' : ''}" data-pts="${n}">${n}</button>`).join('')}
-        <input type="number" id="ptCustom" min="1" max="100" inputmode="numeric" placeholder="其他" value="${[1, 2, 3, 5].includes(form.pts) ? '' : form.pts}"></div></div>
+        <input type="number" id="ptCustom" min="0" max="100" step="any" inputmode="decimal" aria-label="其他分數，可輸入小數" placeholder="其他（可填小數）" value="${[1, 2, 3, 5].includes(form.pts) ? '' : form.pts}"></div></div>
       <div class="pt-row"><span class="pt-lbl">類別</span><div class="chips">${D.pointCats.map(c =>
         `<button type="button" class="nm${form.cat === c ? ' on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div></div>
       <div class="pt-row"><span class="pt-lbl">理由</span><div class="pt-reason">
@@ -79,6 +79,7 @@
     const reason = ($('#ptReason')?.value || '').trim();
     form.reason = reason; saveForm();
     if (!chosen.size) return toast('請先點選同學');
+    if (!Number.isFinite(form.pts) || form.pts <= 0 || form.pts > 100) return toast('分數請輸入大於 0、最多 100 的數字，可包含小數');
     if (!reason) { $('#ptReason')?.focus(); return toast('請寫理由'); }
     // 「熱心服務：」這種只有前面的字、冒號後面沒寫內容
     if (/[：:]$/.test(reason)) { const i = $('#ptReason'); i?.focus(); i?.setSelectionRange(i.value.length, i.value.length); return toast(`請在「${reason}」後面寫下具體內容`); }
@@ -138,7 +139,7 @@
   // 重畫時保留還沒送出的理由
   function keepReason(fn) { const i = $('#ptReason'); if (i) { form.reason = i.value; saveForm(); } fn(); }
   $('#pointsRoot').addEventListener('input', e => {
-    if (e.target.id === 'ptCustom') { const n = Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 0)); if (n) { form.pts = n; saveForm(); updateSubmit(); } }
+    if (e.target.id === 'ptCustom') { form.pts = Number(e.target.value); saveForm(); updateSubmit(); }
     if (e.target.id === 'ptReason') { form.reason = e.target.value; saveForm(); }
   });
   function updateSubmit() {
