@@ -231,3 +231,12 @@ test('portrait summary escapes record text and displays all ten cleaning days',(
  const data={todayLeave:[{type:'病假'}],todayPeriods:[1,2],days:Array.from({length:10},(_,i)=>({date:'2026/12/'+String(i+1).padStart(2,'0'),school:true,good:1,leave:[]})),points:[{date:'2026/12/04',p:-1,cat:'其他',reason:'<script>bad</script>',by:'導師'}]};
  const html=c.snapshotHtml(data);assert.equal((html.match(/<span title=/g)||[]).length,10);assert.match(html,/2 節/);assert.ok(!html.includes('<script>'));assert.match(html,/出缺席登記/);
 });
+
+test('unified roster save carries outdoor inspectors and workers while preserving the indoor inspector',async()=>{
+ const s=read('app.js'),sels=[{dataset:{rs:'J01:0'},value:'indoor'},{dataset:{rs:'out|I1'},value:'north'},{dataset:{rs:'out|I2'},value:'south'},{dataset:{rs:'out|J01:0'},value:'outside'}];let saved;
+ const roster={outdoor:{jobs:{J01:['old']},inspectors:{I1:'oldNorth',I2:'oldSouth'},labels:{}}};
+ const c=vm.createContext({sheetHandlers:{},roster,rosterClass:'商一甲',rosterPayload:o=>({jobs:{},inspectors:{I1:'environment'},labels:{},outdoor:o}),D:{jobs:[{id:'J01',slots:1,title:'內掃'}]},ALL_SLOTS:[],className:()=>'',sheetBody:{querySelectorAll:()=>sels},ask:async()=>true,saveRosterChanges:async r=>{saved=r;return {roster:r}},applyRoster:()=>{},renderMap:()=>{},renderJobs:()=>{},toast:()=>{},closeSheet:()=>{}});
+ vm.runInContext(s.slice(s.indexOf('  sheetHandlers.roster = async'),s.indexOf('  // ── 自動更新：')),c);
+ await c.sheetHandlers.roster('rosterSave',{});
+ assert.equal(saved.inspectors.I1,'environment');assert.equal(saved.jobs.J01[0],'indoor');assert.equal(saved.outdoor.inspectors.I1,'north');assert.equal(saved.outdoor.inspectors.I2,'south');assert.equal(saved.outdoor.jobs.J01[0],'outside');
+});

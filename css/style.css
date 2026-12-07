@@ -2616,3 +2616,7 @@ table.pb tfoot td { border-bottom: 0; font-weight: 700; }
 .snap-row>span { overflow-wrap:anywhere; }
 
 .fz-student>[data-profile-close] { float:right; }
+
+.rs-area { border:1px solid var(--line); border-radius:12px; padding:12px; margin:14px 0; }
+.rs-area>h3 { margin:0 0 12px; color:var(--accent); }
+.rs-area>h4 { margin:14px 0 6px; font-size:14px; color:var(--muted); }

@@ -203,7 +203,7 @@ function doPost(e) {
       case 'saveRoster':
         if (!who.teacher && !canEditRoster(who.key)) throw new Error('只有導師、班長、副班長、環保股長可以修改工作分配');
         if (!who.teacher && req.roster) req.roster.inspectors = getRoster().inspectors; // 幹部名單只有導師能改
-        return json(saveRoster(req.roster || {}));
+        return json(saveRoster(req.roster || {}, who, req));
       case 'setOutdoorSheet': return json(setOutdoorSheet(req.url));
       case 'getStudents': return json(getStudents());
       case 'saveRecords': return json(saveRecords((req.rows || []).map(r => Object.assign(r, { inspector: who.key }))));
@@ -403,9 +403,20 @@ function getRoster() {
   return roster;
 }
 
-function saveRoster(r) {
+function saveRoster(r, who, options) {
   return withLock(() => {
-    if (controlRead('WORK_PICK', {}).open) throw new Error('工作選填進行中，請先停止選填再修改人員');
+    const state=controlRead('WORK_PICK',{});
+    skipIgnoredWorkTurns(state);
+    if (state.open) {
+      if(!who?.teacher || !options?.stopWorkPick)throw new Error('工作選填狀態仍為開放（尚有 '+state.order.slice(state.turn).filter(k=>!ignoredStudents().has(k)&&!state.picks?.[k]).length+' 人未選）。導師可確認停止後儲存，原選填紀錄會保留。');
+      if(options.workSession!==state.session)throw new Error('選填輪次已變更，請重新讀取後再儲存');
+      controlSave('WORK_MANUAL_BACKUP',{at:Date.now(),state:state,roster:rosterWithOutdoor()});
+      state.open=false;
+      controlAudit(who,'手動調整前停止工作選填','',state.session||'舊輪次');
+    }
+    // 手動名單優先，之後不能再用舊選填快照覆寫。
+    state.pendingSync=false;state.manualEditAt=Date.now();
+    controlSave('WORK_PICK',state);
     const sh = getSheet(SHEET_ROSTER, HEAD_ROSTER);
     const labels = r.labels || {};
     const rows = [];
@@ -5275,12 +5286,11 @@ function manageIgnoredStudents(who, command) {
 }
 
 function skipIgnoredWorkTurns(state) {
-  const ignored = ignoredStudents();
-  while (state.open && state.turn < state.order.length && ignored.has(state.order[state.turn])) state.turn++;
-  if (state.open && state.turn >= state.order.length) {
-    state.open = false;
-    state.pendingSync = true;
-  }
+  const ignored=ignoredStudents();
+  state.order=Array.isArray(state.order)?state.order:[];state.picks=state.picks||{};
+  state.turn=Math.max(0,Number(state.turn)||0);
+  while(state.open && state.turn<state.order.length && (ignored.has(state.order[state.turn]) || state.picks[state.order[state.turn]]))state.turn++;
+  if(state.open && state.turn>=state.order.length){state.open=false;state.pendingSync=!state.manualEditAt;}
 }
 
 function classControl(who, c) {
@@ -5490,8 +5500,7 @@ function workCapacityError(defs,count) {
   return `總名額不足：內掃 ${c.inside} ＋外掃 ${c.outside} ＝ ${c.total} 個；需選填 ${count} 人，還差 ${c.shortage} 個名額。請調整各掃區人數並儲存。`;
 }
 function workPickView(who) {
-  const s=controlRead('WORK_PICK',{open:false,order:[],turn:0,picks:{}});
-  skipIgnoredWorkTurns(s);
+  const s=withLock(()=>{const state=controlRead('WORK_PICK',{open:false,order:[],turn:0,picks:{}}),before=JSON.stringify(state);skipIgnoredWorkTurns(state);if(JSON.stringify(state)!==before)controlSave('WORK_PICK',state);return state;});
   const ignored = ignoredStudents();
   const order = s.order.filter(key => !ignored.has(key));
   const turn = s.order.slice(0,s.turn).filter(key => !ignored.has(key)).length;
@@ -5536,6 +5545,7 @@ function workPickApply(who, command) {
   if (!who.teacher) throw new Error('只有導師可以同步選填名單');
   withLock(() => {
     const state = controlRead('WORK_PICK', {});
+    if(state.manualEditAt)throw new Error('工作分配已由人工修改，不能再同步舊選填名單');
     if (!state.session || state.session !== command.session || (!state.pendingSync && !Object.keys(state.picks || {}).length)) {
       throw new Error('選填名單已變更，請重新讀取。');
     }

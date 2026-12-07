@@ -2063,6 +2063,17 @@
     if (outdoor) r.outdoor = outdoor;
     return r;
   }
+  async function saveRosterChanges(r) {
+    try { return await api('saveRoster',{roster:r}); }
+    catch(error) {
+      if(!isTeacher() || !/工作選填狀態仍為開放|工作選填進行中/.test(error.message))throw error;
+      const state=await api('classControl',{command:{act:'jobs'}});
+      if(!state.open)return api('saveRoster',{roster:r});
+      const missing=(state.order||[]).filter(k=>!state.picks?.[k]);
+      if(!await ask(`系統仍保留一輪未完成的工作選填，尚有 ${missing.length} 人未選。停止這輪選填並儲存你修改的負責人員？已選名單與原工作分配會先備份保留。`,'停止選填並儲存',true))throw new Error('尚未儲存，原名單未變更');
+      return api('saveRoster',{roster:r,stopWorkPick:true,workSession:state.session});
+    }
+  }
   async function openOutdoorSlot(key) {
     if (!students().length) { try { await loadStudents(); } catch (e) { return toast('無法讀取名單：' + e.message); } }
     const O = roster.outdoor;
@@ -2094,7 +2105,7 @@
     O.labels = Object.fromEntries([...D.outdoor.jobs.map(j => [j.id, outdoorTitle(j.id)]), ...D.outdoor.inspectors.map(p => [p.id, O.labels?.[p.id] || p.label])]);
     b.disabled = true; b.textContent = '儲存中…';
     try {
-      const res = await api('saveRoster', { roster: rosterPayload({ jobs: O.jobs, inspectors: O.inspectors, labels: O.labels }) });
+      const res = await saveRosterChanges(rosterPayload({ jobs: O.jobs, inspectors: O.inspectors, labels: O.labels }));
       applyRoster(res.roster);
       renderJobs();
       closeSheet();
@@ -2169,7 +2180,7 @@
     ALL_SLOTS.forEach(s => { r.labels[s.id] = s.label; r.inspectors[s.id] = sheetBody.querySelector(`[data-cadre="${s.id}"]`)?.value || ''; });
     b.disabled = true; b.textContent = '儲存中…';
     try {
-      const res = await api('saveRoster', { roster: r });
+      const res = await saveRosterChanges(r);
       applyRoster(res.roster);
       renderMap('clean'); renderJobs();
       toast('✓ 幹部名單已儲存');
@@ -2381,7 +2392,9 @@
     const sel = (key, val, grp = 'job') => `<select data-rs="${key}" data-grp="${grp}" data-val="${esc(val || '')}" aria-label="選擇同學"></select>`;
     let h = rosterHead(`名單來源：${esc(studentList.source)}（${students().length} 人）`);
     h += `<p class="muted small" style="margin:0">每選一位同學，他就會從其他選單中移除。</p>`;
-    if (!cadresFromSheet() && isTeacher()) h += `<h3>環保股長</h3>`;
+    h += `<section class="rs-area"><h3>🏫 內掃區</h3>`;
+    if(cadresFromSheet())h+=`<div class="rs-row"><div class="rs-label">環保股長</div><div>${esc(inspectorName('I1')||'尚未設定')}<small class="muted">（依幹部名單）</small></div></div>`;
+    if (!cadresFromSheet() && isTeacher()) h += `<h4>檢查人員</h4>`;
     if (!cadresFromSheet() && isTeacher()) D.inspectorSlots.forEach(s => {
       h += `<div class="rs-row"><div class="rs-label">${esc(s.label)}</div><div class="rs-selects">${sel(s.id, inspectorName(s.id))}</div></div>`;
     });
@@ -2399,6 +2412,19 @@
         }
       });
     });
+    h += '</section>';
+    const O=roster?.outdoor;
+    h+=`<section class="rs-area"><h3>🌳 外掃區</h3>`;
+    if(O){
+      h+='<h4>檢查人員</h4>';
+      D.outdoor.inspectors.forEach(slot=>{h+=`<div class="rs-row"><div class="rs-label">${esc(slot.label)}</div><div class="rs-selects">${sel('out|'+slot.id,O.inspectors?.[slot.id])}</div></div>`;});
+      h+='<h4>各掃區負責人員</h4>';
+      D.outdoor.jobs.forEach(j=>{
+        const names=O.jobs?.[j.id]||[],cap=Math.max(j.slots,names.length,Number(roster.workCaps?.['out:'+j.id])||0);
+        h+=`<div class="rs-row"><div class="rs-label">${esc(outdoorTitle(j.id))}</div><div class="rs-selects${cap>1?' two':''}">${Array.from({length:cap},(_,i)=>sel('out|'+j.id+':'+i,names[i])).join('')}</div></div>`;
+      });
+    }else h+='<p class="muted small">尚未設定外掃區工作分配。</p>';
+    h+='</section>';
     if (D.cadreSlots?.length && !cadresFromSheet() && isTeacher()) {
       h += `<h3>幹部（可以登入登記加扣分）</h3><div class="rs-selects two">`;
       // 同一人可以兼任（例如學藝兼節能），所以幹部選單不互相移除
@@ -2414,9 +2440,8 @@
     sels.forEach(s => {
       const own = s.dataset.val;
       const taken = new Set(sels.filter(x => x.dataset.grp === s.dataset.grp).map(x => x.dataset.val).filter(Boolean));
-      // 已經有外掃工作的人也排除
-      const O = roster?.outdoor;
-      if (s.dataset.grp === 'job' && O) [...Object.values(O.jobs).flat(), ...Object.values(O.inspectors)].forEach(n => n && taken.add(n));
+      // 內外掃共用同組選單，未以選單呈現的固定環保股長仍不可重複選。
+      if(s.dataset.grp==='job' && !sels.some(x=>x.dataset.rs==='I1')){const fixed=inspectorName('I1');if(fixed)taken.add(fixed);}
       let o = `<option value="">— 請選擇 —</option>`;
       if (own && !students().includes(own)) o += `<option value="${esc(own)}" selected>${esc(own)}（不在名單中）</option>`;
       students().forEach(n => {
@@ -2434,22 +2459,23 @@
   };
   sheetHandlers.roster = async (act, b) => {
     if (act !== 'rosterSave') return;
-    const r = { jobs: {}, inspectors: {}, labels: {} };
-    ALL_SLOTS.forEach(s => { r.labels[s.id] = s.label; r.inspectors[s.id] = ''; });
+    const r = rosterPayload(roster?.outdoor ? JSON.parse(JSON.stringify(roster.outdoor)) : undefined);
     D.jobs.forEach(j => { if (!j.fixed) { r.labels[j.id] = j.title; r.jobs[j.id] = Array(j.slots).fill(''); } });
     r.labels.CLASS = '班級';
     r.jobs.CLASS = [rosterClass || className()];
     const sels = [...sheetBody.querySelectorAll('select[data-rs]')];
     sels.forEach(s => {
-      const [id, i] = s.dataset.rs.split(':');
-      if (i == null) r.inspectors[id] = s.value;
-      else r.jobs[id][+i] = s.value;
+      const [area,slot]=s.dataset.rs.includes('|')?s.dataset.rs.split('|'):['in',s.dataset.rs];
+      const target=area==='out'?r.outdoor:r;
+      const [id,i]=slot.split(':');
+      if(i==null)target.inspectors[id]=s.value;
+      else {target.jobs[id] ||= [];target.jobs[id][+i]=s.value;}
     });
     const empty = sels.filter(s => !s.value).length;
     if (empty && !await ask(`還有 ${empty} 個空位沒有選人，確定要儲存嗎？`, '儲存')) return;
     b.disabled = true; b.textContent = '儲存中…';
     try {
-      const res = await api('saveRoster', { roster: r });
+      const res = await saveRosterChanges(r);
       applyRoster(res.roster);
       renderMap('clean'); renderJobs();
       toast('✓ 負責人員已儲存');

@@ -624,3 +624,30 @@ test('a stale session student name resolves to the current roster key before cad
  const r=t.c.doPost({postData:{contents:JSON.stringify({action:'addPoints',sid:'existing',rows:[]})}});
  assert.equal(r.ok,true);assert.equal(r.key,'多09林綺岳');
 });
+
+test('completed or empty work-pick flags do not block manual roster saves',()=>{
+ const t=setup();t.c.rosterWithOutdoor=()=>({jobs:{},inspectors:{}});t.c.saveOutdoor=()=>{};
+ t.eval("controlSave('WORK_PICK',{open:true,order:['student'],turn:0,picks:{student:'out:I1'},session:'old'})");
+ assert.equal(t.c.saveRoster({jobs:{J01:['student']},inspectors:{}},{teacher:true}).ok,true);
+ const state=t.eval("controlRead('WORK_PICK',{})");assert.equal(state.open,false);assert.equal(state.pendingSync,false);assert.ok(state.manualEditAt);
+ t.eval("controlSave('WORK_PICK',{open:true})");assert.equal(t.c.saveRoster({jobs:{},inspectors:{}},{teacher:true}).ok,true);
+});
+test('active work selection requires teacher confirmation, backs up once, and cannot overwrite a manual edit later',()=>{
+ const t=setup();t.c.rosterWithOutdoor=()=>({jobs:{J01:['cadre']}});let outside;
+ t.c.saveOutdoor=x=>outside=x;
+ t.eval("controlSave('WORK_PICK',{open:true,order:['cadre','student'],turn:1,picks:{cadre:'in:J01'},session:'round1'})");
+ const request={jobs:{J01:['helper']},inspectors:{I1:'inspector'},outdoor:{jobs:{J01:['student']},inspectors:{I1:'cadre'}}};
+ assert.throws(()=>t.c.saveRoster(request,{teacher:true}),/尚有 1 人未選/);
+ assert.throws(()=>t.c.saveRoster(request,{key:'cadre'},{stopWorkPick:true,workSession:'round1'}),/工作選填/);
+ assert.throws(()=>t.c.saveRoster(request,{teacher:true},{stopWorkPick:true,workSession:'new-round'}),/輪次已變更/);
+ t.c.saveRoster(request,{teacher:true},{stopWorkPick:true,workSession:'round1'});
+ assert.equal(outside.inspectors.I1,'cadre');assert.equal(t.eval("controlRead('WORK_PICK',{}).open"),false);
+ assert.equal(t.eval("controlRead('WORK_MANUAL_BACKUP',{}).state.picks.cadre"),'in:J01');
+ assert.throws(()=>t.c.workPickApply({teacher:true},{session:'round1'}),/人工修改/);
+});
+test('reading finished work selection persists a closed status instead of leaving a stale flag',()=>{
+ const t=setup();t.c.workFixedKeys=()=>['inspector'];t.c.workDefinitions=()=>[];
+ t.eval("controlSave('WORK_PICK',{open:true,order:['student'],turn:0,picks:{student:'out:I2'}})");
+ assert.equal(t.c.workPickView({teacher:true}).open,false);
+ assert.equal(t.eval("controlRead('WORK_PICK',{}).open"),false);
+});
