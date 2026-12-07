@@ -1774,6 +1774,9 @@
   // ── 工作分配分頁：地圖＋清單 ──
   function renderJobs() {
     const root = $('#jobsList');
+    // 保留已掛載的地圖與事件，重新繪製清單時移回內掃區收折內容。
+    const indoorMap = $('#indoorJobsMap');
+    indoorMap?.remove();
     let h = '';
     h += `<div class="jobs-head"><h2>工作分配</h2>${canRoster()
       ? `<button type="button" class="btn btn--primary" id="editRoster">✏️ 修改負責人員</button>`
@@ -1785,7 +1788,7 @@
       else if (free.length) h += `<div class="banner warn"><div class="bn-main">還沒有掃地工作：${free.length} 人</div><div class="bn-sub">${free.map(esc).join('、')}</div></div>`;
     }
     // 清單預設收起來（點地圖就能看到負責的人）
-    h += `<details class="jobs-fold"${ui.jobsOpen ? ' open' : ''}><summary>📋 全部工作與負責同學</summary>`;
+    h += `<details class="jobs-fold"${ui.jobsOpen ? ' open' : ''} data-fold="indoor"><summary>🏫 內掃區工作分配</summary><div id="indoorJobsMapHost"></div>`;
     h += `<div class="job-card sup"><div class="jt">環保股長（監督各掃區掃地工作）</div><div class="jn">${nameChips([inspectorName('I1')])}</div></div>`;
     D.jobGroups.forEach(g => {
       h += `<h3>${esc(g.label)}</h3><div class="job-grid">`;
@@ -1833,12 +1836,18 @@
         ${isTeacher() ? `<div class="actions"><button type="button" class="btn btn--primary wide" id="editCadres">✏️ 修改幹部名單</button></div>` : '<p class="muted small">只有導師可以修改幹部名單。</p>'}</details>`;
     }
     root.innerHTML = h + `<div id="jobPickRoot"></div>`;
+    if (indoorMap) {
+      $('#indoorJobsMapHost').append(indoorMap);
+      indoorMap.hidden = false;
+      if (ui.jobsOpen) sizeMap('jobs');
+    }
     App.renderWorkPick?.();
     $('#editRoster')?.addEventListener('click', openRosterEditor);
     $('#editCadres')?.addEventListener('click', openCadreEditor);
     root.querySelectorAll('.jobs-fold').forEach(d => d.addEventListener('toggle', () => {
       ui[{ cadre: 'cadreOpen', outdoor: 'outdoorOpen' }[d.dataset.fold] || 'jobsOpen'] = d.open;
       saveUi();
+      if (d.dataset.fold === 'indoor' && d.open) sizeMap('jobs');
     }));
     $('#outdoorLink')?.addEventListener('click', async e => {
       const url = $('#outdoorUrl').value.trim();
