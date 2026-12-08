@@ -186,6 +186,7 @@ function doPost(e) {
         return json(cancelLeave(who, String(req.id || '')));
       case 'remindLeaveCard': return json(remindLeaveCard(who, String(req.id || '')));
       case 'editLeave': return json(editLeave(who, String(req.id || ''), req.row || {}));
+      case 'setLeaveParentContact': return json(setLeaveParentContact(who, String(req.id || ''), req.contacted));
       case 'setLeaveRules': return json(setLeaveRules(who, req.text));
       case 'getGuestCode':   // 導師在設定頁看／改任課老師登入碼
         if (!who.teacher) throw new Error('只有導師可以看登入碼');
@@ -4216,12 +4217,25 @@ function getLeave(who) {
     .sort((a, b) => (b.from + b.fromP).localeCompare(a.from + a.fromP) || b.t - a.t);
   // 班長、副班長：看得到全班的總表（誰、哪天、假別、進度），但看不到別人的說明和假卡照片
   const monitor = !who.teacher && isMonitor(who.key);
-  const rows = who.teacher ? all.map(leavePub)
+  const rows = who.teacher ? all.map(x => Object.assign(leavePub(x), { parentContact: controlRead('LEAVE_PARENT:' + x.id, { contacted: false }) }))
     : monitor ? all.map(x => (x.key === who.key ? leavePub(x) : Object.assign(leavePub(x), { note: '', cards: [], nCards: x.cards.length, other: true })))
     : all.filter(x => x.key === who.key).map(leavePub);
   rows.forEach(row => { row.cardDue = ['公假','曠課'].includes(row.type) ? 0 : leaveCardDeadline(row, records); });
   return { ok: true, rows: rows, me: who.teacher ? '' : who.key,
     types: LEAVE_TYPES, rules: PropertiesService.getScriptProperties().getProperty('LEAVE_RULES') || '', teacher: !!who.teacher, monitor: monitor };
+}
+function setLeaveParentContact(who, id, contacted) {
+  if (!who.teacher) throw new Error('只有導師可以勾選家長已聯繫');
+  if (typeof contacted !== 'boolean') throw new Error('請傳入正確的聯繫狀態');
+  withLock(() => {
+    const x = leaveRows().find(r => r.id === id && r.status !== '已取消');
+    if (!x) throw new Error('找不到這筆請假');
+    const previous = controlRead('LEAVE_PARENT:' + id, { contacted: false });
+    if (previous.contacted === contacted) return;
+    controlSave('LEAVE_PARENT:' + id, { contacted, by: CONFIG.TEACHER_NAME, time: Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm') });
+    controlAudit(who, '家長聯繫狀態', id, contacted ? '家長已聯繫' : '取消勾選');
+  });
+  return getLeave(who);
 }
 function addLeave(who, r) {
   const keys = who.teacher && Array.isArray(r.keys) && r.keys.length ? [...new Set(r.keys.map(String))] : [who.teacher ? String(r.key || '') : who.key];

@@ -128,7 +128,8 @@
   const flowText = x => (isGong(x) ? '填寫公差單 → 導師簽名 → 教官簽名' : '家長簽名 → 導師簽名 → 教官室等處室簽核');
   // 一筆請假：進度（已登記 → 已上傳假卡 → 已確認）＋動作
   function itemHtml(x, teacher, ro) {
-    if (x.type === '曠課') return `<div class="lv-item"><div class="lv-top"><b>🚫 曠課紀錄</b><span>${esc(nm(x.key))}・${esc(when(x))}</span></div><p class="small">登記人：${esc(x.by || '—')}・${esc(x.time || '')}</p>${x.note ? `<p class="small">${esc(x.note)}</p>` : ''}<p class="muted small">出缺席紀錄，不需上傳假卡。</p>${isT() ? `<button type="button" class="btn" data-lv="edit" data-id="${esc(x.id)}">改為其他假別</button>` : ''}</div>`;
+    const parentContact = teacher ? `<label class="lv-parent-contact"><input type="checkbox" data-lv-parent="${esc(x.id)}"${x.parentContact?.contacted ? ' checked' : ''}> <span>家長已聯繫</span>${x.parentContact?.contacted && x.parentContact.time ? `<small class="muted">${esc(x.parentContact.time)}</small>` : ''}</label>` : '';
+    if (x.type === '曠課') return `<div class="lv-item"><div class="lv-top"><b>🚫 曠課紀錄</b><span>${esc(nm(x.key))}・${esc(when(x))}</span></div><p class="small">登記人：${esc(x.by || '—')}・${esc(x.time || '')}</p>${parentContact}${x.note ? `<p class="small">${esc(x.note)}</p>` : ''}<p class="muted small">出缺席紀錄，不需上傳假卡。</p>${isT() ? `<button type="button" class="btn" data-lv="edit" data-id="${esc(x.id)}">改為其他假別</button>` : ''}</div>`;
     // 四個步驟：APP 登記 → 家長簽名 → 導師簽名 → 其他處室簽名；上傳假卡＝紙本全部簽完（四步都完成）
     const back = x.status === '退回' || x.status === '假卡上傳錯誤', idx = back || x.status === '已登記' ? 0 : 3;
     const flow = `<ol class="lv-flow">${FLOW[isGong(x) ? 'gong' : 'normal'].map((t, i) => `<li class="${i <= idx ? 'done' : i === idx + 1 ? 'next' : ''}"><span class="n">${i <= idx ? '✓' : i + 1}</span><span class="t">${t}</span></li>`).join('')}</ol>`;
@@ -159,7 +160,7 @@
       <div class="lv-top"><span class="lv-type ${TYPE_CLS[x.type] || ''}">${esc(x.type)}</span><b>${esc(when(x))}</b>${isLate(x) ? '<span class="lv-late-tag">⚠️ 已逾期</span>' : ''}${teacher ? `<span class="lv-who">${esc(nm(x.key))}</span>` : ''}</div>
       ${x.status === '假卡上傳錯誤' ? '<div class="hw-red">❌ 假卡上傳錯誤：請重新上傳，已另扣 0.3 分；逾期扣分持續計算。</div>' : ''}
       ${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}
-      <div class="lv-steps">${steps}</div>
+      ${parentContact}<div class="lv-steps">${steps}</div>
       ${x.reply && !back ? `<div class="small muted">導師：${esc(x.reply)}</div>` : ''}
       ${btns.length ? `<div class="lv-acts"><div class="lv-acts-h">可以做的事</div><div class="lv-btns">${btns.join('')}</div></div>` : ''}
       <div class="muted small">${esc(x.time)} 由 ${esc(x.by === x.key ? '本人' : x.by)} 登記・${periods(x)} 節</div>${timerText(x)}</div>`;
@@ -525,6 +526,16 @@
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && zoom) { zoom = null; paintZoom(); } });
   // 選了「從」的日期：「到」至少要從同一天開始（早於的話自動改成同一天）
   document.addEventListener('change', e => {
+    if (e.target.matches?.('[data-lv-parent]')) {
+      const checkbox = e.target, contacted = checkbox.checked;
+      checkbox.disabled = true;
+      (async () => {
+        try { L = await A.api('setLeaveParentContact', { id: checkbox.dataset.lvParent, contacted }); toast(contacted ? '✓ 已記錄家長已聯繫' : '已取消家長已聯繫'); render(); }
+        catch (err) { checkbox.checked = !contacted; toast('儲存失敗：' + err.message); }
+        finally { checkbox.disabled = false; }
+      })();
+      return;
+    }
     if (e.target.matches?.('[data-lvm]')) { const pre = e.target.dataset.lvm, n = document.querySelectorAll(`[data-lvm="${pre}"]:checked`).length; const o = $(`#${pre}MultiN`); if (o) o.textContent = n ? `已選 ${n} 位` : ''; }
     if (['lvFrom','lvTo','popFrom','popTo','edFrom','edTo'].includes(e.target.id) && e.target.value && !schoolDay(e.target.value)) { toast(weekdayMessage); e.target.value = ''; return; }
     const to = { lvFrom: 'lvTo', popFrom: 'popTo', edFrom: 'edTo' }[e.target.id];
@@ -541,11 +552,16 @@
   const prevTest = A.testSeatApi;
   A.testSeatApi = async (action, p = {}) => {
     const KEY = 'indoor.leave.v1.test', RK = 'indoor.leaverules.v1.test', CK = 'indoor.leavecard.v1.test';
-    if (!['getLeave', 'addLeave', 'editLeave', 'leaveCard', 'getLeaveCard', 'delLeaveCard', 'setLeaveStatus', 'cancelLeave', 'setLeaveRules'].includes(action)) return prevTest ? prevTest(action, p) : null;
+    if (!['getLeave', 'addLeave', 'editLeave', 'leaveCard', 'getLeaveCard', 'delLeaveCard', 'setLeaveStatus', 'cancelLeave', 'setLeaveRules', 'setLeaveParentContact'].includes(action)) return prevTest ? prevTest(action, p) : null;
     const me = A.isTeacher() ? '導師' : A.me();
     const all = store.get(KEY, []);
     const find = id => all.find(x => x.id === id);
     const t = new Date(), time = `${A.pad2(t.getMonth() + 1)}/${A.pad2(t.getDate())} ${A.fmtTime(t)}`;
+    if (action === 'setLeaveParentContact') {
+      if (!A.isTeacher()) throw new Error('只有導師可以勾選家長已聯繫');
+      const x = find(p.id); if (!x || x.status === '已取消') throw new Error('找不到這筆請假');
+      x.parentContact = { contacted: p.contacted === true, by: me, time };
+    }
     if (action === 'addLeave') { const r = p.row; if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage); (A.isTeacher() && r.keys ? r.keys : [A.isTeacher() ? r.key : me]).forEach((k, i) => all.push({ id: 'lv' + Date.now() + i, time, t: Date.now(), cardT: 0, key: k, type: r.type, from: r.from, fromP: r.fromP, to: r.to, toP: r.toP, note: r.note || '', status: '已登記', cards: [], reply: '', by: me })); }
     if (action === 'leaveCard') { const x = find(p.id), cid = 'c' + Date.now(); store.set(CK, { ...store.get(CK, {}), [cid]: p.data }); x.cards.push(cid); x.status = '已上傳假卡'; x.cardT ||= Date.now(); }
     if (action === 'getLeaveCard') { const d = store.get(CK, {})[p.fid]; if (!d) throw new Error('找不到這張假卡'); return { ok: true, d }; }

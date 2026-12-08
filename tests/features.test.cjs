@@ -56,6 +56,21 @@ function seedLeave(t, status='已上傳假卡') {
   return sh;
 }
 
+test('parent contact is teacher-only, persistent and independent of leave approval and penalties',()=>{
+  const t=setup(), sh=seedLeave(t), teacher={teacher:true,key:'導師'};
+  const before=JSON.stringify(sh.rows), penalties=JSON.stringify(t.c.leaveLatePenalties(0));
+  assert.throws(()=>t.c.setLeaveParentContact({key:'student'},'leave1',true),/只有導師/);
+  assert.throws(()=>t.c.setLeaveParentContact(teacher,'missing',true),/找不到/);
+  assert.throws(()=>t.c.setLeaveParentContact(teacher,'leave1','true'),/正確/);
+  t.c.setLeaveParentContact(teacher,'leave1',true);
+  assert.equal(t.eval("controlRead('LEAVE_PARENT:leave1',{}).contacted"),true);
+  assert.ok(t.eval("controlRead('LEAVE_PARENT:leave1',{}).time"));
+  t.c.setLeaveParentContact(teacher,'leave1',false);
+  assert.equal(t.eval("controlRead('LEAVE_PARENT:leave1',{}).contacted"),false);
+  assert.equal(JSON.stringify(sh.rows),before);
+  assert.equal(JSON.stringify(t.c.leaveLatePenalties(0)),penalties);
+});
+
 test('invalid card resumes full overdue period, extra -0.3 only once per upload',()=>{
   const t=setup(), sh=seedLeave(t);
   assert.equal(t.c.leaveLatePenalties(0).length,0);
