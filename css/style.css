@@ -1516,6 +1516,10 @@ body.ww-open { overflow: hidden; }
 .lv-parent-contact { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .lv-parent-contact input { width: 20px; height: 20px; flex: 0 0 20px; accent-color: var(--accent); }
 .lv-parent-contact small { font-size: 12px; }
+.cz-person-row { display: flex; align-items: center; gap: 12px; }
+.cz-person-row .cz-nm { flex: 1; min-width: 0; }
+.cz-parent-contact { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; font-size: 13px; cursor: pointer; }
+.cz-parent-contact input { width: 20px; height: 20px; accent-color: var(--accent); }
 .lv-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .lv-who { margin-left: auto; font-weight: 700; }
 .lv-type { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 8px; background: var(--accent-soft); color: var(--accent); }

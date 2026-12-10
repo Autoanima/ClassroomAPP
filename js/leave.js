@@ -97,6 +97,7 @@
         <div class="lv-pick">${A.students().slice().sort(byKey).map(k => `<label><input type="checkbox" value="${esc(k)}" data-lvm="${pre}"> ${esc(nm(k))}</label>`).join('')}</div></div>` : '';
     return `<div class="lv-types">${TYPES.map(t => `<button type="button" data-lv="type" data-pre="${pre}" data-v="${t}" aria-pressed="${t === lvType}">${t}</button>`).join('')}</div>
       ${who}
+      ${isT() ? `<label class="lv-parent-contact"><input type="checkbox" id="${pre}ParentContact"> <span>家長已聯繫</span></label>` : ''}
       <p class="muted small lv-date-note">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p>
       <div class="lv-grid">
         <label class="lv-f"><span>開始日期</span><input type="date" id="${pre}From" value="${day}"></label>
@@ -303,8 +304,8 @@
       const full = isT() ? itemHtml(x, true) : L.monitor ? itemHtml(x, false, true) : itemHtml(x, false);
       body = `<div class="cz-who ${deptCls(x.key)} ${TYPE_CLS[x.type] || ''}"><b>${esc(nm(x.key))}</b><span>${esc(x.type)}・這一天 ${rangeText(r)}</span>${ppBig(r)}</div>${full}`;
     } else {
-      body = on.length ? `<div class="cz-list">${on.map(y => `<button type="button" class="cz-nm ${deptCls(y.key)} ${TYPE_CLS[y.type] || ''}" data-lv="zoomItem" data-id="${esc(y.id)}">
-          <b>${esc(A.parseKey(y.key).name || y.key)}</b><span>${esc(A.parseKey(y.key).code || '')}・${esc(y.type)}・${rangeText(dayRange(y, d))}</span>${ppBig(dayRange(y, d))}</button>`).join('')}</div>`
+      body = on.length ? `<div class="cz-list">${on.map(y => `<div class="cz-person-row"><button type="button" class="cz-nm ${deptCls(y.key)} ${TYPE_CLS[y.type] || ''}" data-lv="zoomItem" data-id="${esc(y.id)}">
+          <b>${esc(A.parseKey(y.key).name || y.key)}</b><span>${esc(A.parseKey(y.key).code || '')}・${esc(y.type)}・${rangeText(dayRange(y, d))}</span>${ppBig(dayRange(y, d))}</button>${isT() ? `<label class="cz-parent-contact"><input type="checkbox" data-lv-parent="${esc(y.id)}"${y.parentContact?.contacted ? ' checked' : ''}><span>家長已聯繫</span></label>` : ''}</div>`).join('')}</div>`
         : '<p class="muted">這一天沒有人請假。</p>';
     }
     return `<div class="cal-zoom${zoom.pop ? ' pop' : ''}" data-lv="zoomClose"><div class="cz-box" data-lv="zoomBox" role="dialog" aria-label="${title} 請假">
@@ -473,6 +474,7 @@
     if (act === 'add') {
       const pre = b.dataset.pre || 'lv', f = id => $(`#${pre}${id}`);
       const row = { type: lvType, from: f('From').value.replace(/-/g, '/'), fromP: Number(f('FromP').value), to: f('To').value.replace(/-/g, '/'), toP: Number(f('ToP').value), note: f('Note').value.trim() };
+      if (isT()) row.parentContact = !!f('ParentContact')?.checked;
       if (isT() && lvType === '公假') { row.keys = [...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c => c.value); if (!row.keys.length) return toast('請勾選同學'); }
       else if (isT()) { row.key = f('Key').value; if (!row.key) return toast('請選擇同學'); }
       if (!row.type) return toast('請選擇假別');
@@ -562,7 +564,7 @@
       const x = find(p.id); if (!x || x.status === '已取消') throw new Error('找不到這筆請假');
       x.parentContact = { contacted: p.contacted === true, by: me, time };
     }
-    if (action === 'addLeave') { const r = p.row; if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage); (A.isTeacher() && r.keys ? r.keys : [A.isTeacher() ? r.key : me]).forEach((k, i) => all.push({ id: 'lv' + Date.now() + i, time, t: Date.now(), cardT: 0, key: k, type: r.type, from: r.from, fromP: r.fromP, to: r.to, toP: r.toP, note: r.note || '', status: '已登記', cards: [], reply: '', by: me })); }
+    if (action === 'addLeave') { const r = p.row; if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage); (A.isTeacher() && r.keys ? r.keys : [A.isTeacher() ? r.key : me]).forEach((k, i) => all.push({ id: 'lv' + Date.now() + i, time, t: Date.now(), cardT: 0, key: k, type: r.type, from: r.from, fromP: r.fromP, to: r.to, toP: r.toP, note: r.note || '', status: '已登記', cards: [], reply: '', by: me, parentContact: { contacted: A.isTeacher() && r.parentContact === true, by: me, time } })); }
     if (action === 'leaveCard') { const x = find(p.id), cid = 'c' + Date.now(); store.set(CK, { ...store.get(CK, {}), [cid]: p.data }); x.cards.push(cid); x.status = '已上傳假卡'; x.cardT ||= Date.now(); }
     if (action === 'getLeaveCard') { const d = store.get(CK, {})[p.fid]; if (!d) throw new Error('找不到這張假卡'); return { ok: true, d }; }
     if (action === 'setLeaveStatus') (p.ids || [p.id]).forEach(id => { const x = find(id); if (p.status === '假卡上傳錯誤' && x.status !== p.status) { x.cardT = 0; store.set('indoor.points.v1.test', [...store.get('indoor.points.v1.test', []), { id: 'bad-' + Date.now(), student: x.key, points: -0.3, cat: '請假', reason: '假卡上傳錯誤', by: A.D.teacherLabel, ts: Date.now(), time: A.fmtDate(new Date()) }]); } x.status = p.status; x.reply = p.reply || ''; });

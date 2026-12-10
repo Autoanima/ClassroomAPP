@@ -4247,6 +4247,10 @@ function addLeave(who, r) {
     const sheet = leaveSheet(), now = new Date(), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
     const rows = entries.map(x => [Utilities.getUuid().slice(0,8), now, x.key, x.type, x.from, x.fromP, x.to, x.toP, x.note, '已登記', '', '', by, now, '', '']);
     sheet.getRange(sheet.getLastRow()+1,1,rows.length,HEAD_LEAVE.length).setValues(rows);
+    if (who.teacher && r.parentContact === true) rows.forEach(row => {
+      controlSave('LEAVE_PARENT:' + row[0], { contacted: true, by, time: Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm') });
+      controlAudit(who, '家長聯繫狀態', row[0], '新增請假：家長已聯繫');
+    });
   });
   entries.forEach(entry => notifyNewLeave(who, entry));
   return getLeave(who);
@@ -5351,10 +5355,24 @@ function recordAbsence(who, c) {
 function dutyDateAdd(d, n) { return ymd(new Date(Utilities.parseDate(d, CONFIG.TIMEZONE, 'yyyy/MM/dd').getTime() + n * 864e5)); }
 function dutySchoolDay(d) { return Number(Utilities.formatDate(Utilities.parseDate(d, CONFIG.TIMEZONE, 'yyyy/MM/dd'), CONFIG.TIMEZONE, 'u')) <= 5; }
 function dutyStudentOrder(a, b) { const na = Number((a.match(/\d+/) || [0])[0]), nb = Number((b.match(/\d+/) || [0])[0]); return na - nb || a.localeCompare(b); }
+function dutyAlignCursor(s, list, all, date, departments = ['多', '料']) {
+  for (const dept of departments) {
+    const pool = all.filter(k => k.startsWith(dept)).sort(dutyStudentOrder);
+    // 補當與隔日續任不推動正常輪序；其餘依畫面上該科第二個名額往後接續。
+    const regular = list.filter(k => pool.includes(k) && !(s.repeat || []).includes(k) && !(s.hold || []).some(x => x.key === k && !x.done && x.expires >= date));
+    if (regular.length) s.cursor[dept] = (pool.indexOf(regular[regular.length - 1]) + 1) % pool.length;
+  }
+}
 function dutyTickV2() {
   return withLock(() => {
     const today = ymd(new Date()), all = getStudents().students;
     const s = controlRead('DUTY_AUTO_V2', { last: dutyDateAdd(today, -1), cursor: { 多: 0, 料: 0 }, hold: [], repeat: [], days: {} });
+    if (!s.cursorFixV3) {
+      // 修復舊版手動名單未接續游標；保留今天與歷史名單，只調整後續輪序。
+      const latest = Object.keys(s.days).filter(d => d <= today).sort().pop();
+      if (latest && s.days[latest].by !== '系統自動排班') dutyAlignCursor(s, s.days[latest].list || [], all, latest);
+      s.cursorFixV3 = true;
+    }
     const hold = (k, date, reason) => { if (!s.hold.some(x => x.key === k && !x.done && x.expires >= date)) s.hold.push({ id: Utilities.getUuid().slice(0,8), key: k, date, expires: dutyDateAdd(date, 7), reason }); };
     const assign = (d, row, useRepeat = false) => {
       const away = cleanLeaves(d).leaves, list = row.list || [];
@@ -5386,6 +5404,7 @@ function dutyTickV2() {
     for (; d <= today; d = dutyDateAdd(d, 1)) {
       if (dutySchoolDay(d)) {
         const existing = d === today ? getDuty() : null;
+        if (existing && existing.list.length === 4) dutyAlignCursor(s, existing.list, all, d);
         s.days[d] = assign(d, existing && existing.list.length === 4 ? { list: existing.list, by: existing.by } : { list: [] }, true);
       }
       s.last = d;
@@ -5419,6 +5438,8 @@ function dutyChangeV2(who, c) {
       if (list.length !== 4 || new Set(list).size !== 4 || list.some(k => !all.includes(k))) throw new Error('必須選擇四位不同的同學');
       if (['多','料'].some(d => list.filter(k => k.startsWith(d)).length !== 2)) throw new Error('每科必須剛好兩位');
       if (list.some(k => away[k])) throw new Error('今日請假或曠課不能排值日生');
+      const changed = ['多','料'].filter(dept => list.filter(k => k.startsWith(dept)).join('|') !== row.list.filter(k => k.startsWith(dept)).join('|'));
+      dutyAlignCursor(s, list, all, date, changed);
       row.list = list; s.hold.forEach(x => { if (list.includes(x.key)) x.done = date; });
       s.repeat = s.repeat.filter(k => !list.includes(k));
     }

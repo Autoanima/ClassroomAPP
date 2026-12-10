@@ -251,6 +251,38 @@ test('daily duty chooses two per department, avoids leave and keeps a seven-day 
   assert.ok(!r.today.list.includes('多01'));assert.equal(r.hold[0].key,'多01');assert.equal(r.hold[0].expires,'2026/11/09');
   const again=t.c.dutyStateV2({teacher:true});assert.deepEqual([...again.today.list],[...r.today.list]);
 });
+test('manual department correction advances that department from the corrected second slot',()=>{
+  const t=dutySetup();t.c.dutyStateV2({teacher:true});
+  t.c.dutyChangeV2({teacher:true},{list:['多02','多03','料01','料02']});
+  t.setTime('2026-11-03T00:00:00Z');
+  const next=t.c.dutyStateV2({teacher:true});
+  assert.deepEqual([...next.today.list],['多04','多01','料03','料04']);
+  assert.deepEqual([...t.c.dutyStateV2({teacher:true}).today.list],[...next.today.list]);
+});
+test('old manual duty state repairs the next cursor without replacing today or repeating the migration',()=>{
+  const t=dutySetup();
+  t.eval("controlSave('DUTY_AUTO_V2',{last:'2026/11/02',cursor:{多:0,料:2},hold:[],repeat:[],days:{'2026/11/02':{list:['多02','多03','料01','料02'],by:'導師',status:{}}}})");
+  assert.deepEqual([...t.c.dutyStateV2({teacher:true}).today.list],['多02','多03','料01','料02']);
+  t.setTime('2026-11-03T00:00:00Z');
+  assert.deepEqual([...t.c.dutyStateV2({teacher:true}).today.list],['多04','多01','料03','料04']);
+});
+test('restoring a reserved student does not rewind the normal duty queue',()=>{
+  const t=dutySetup();t.c.dutyStateV2({teacher:true});
+  t.eval("const s=controlRead('DUTY_AUTO_V2',{});s.hold=[{key:'多04',expires:'2026/11/09'}];controlSave('DUTY_AUTO_V2',s)");
+  t.c.dutyChangeV2({teacher:true},{list:['多04','多02','料01','料02']});
+  t.setTime('2026-11-03T00:00:00Z');
+  assert.deepEqual([...t.c.dutyStateV2({teacher:true}).today.list],['多03','多04','料03','料04']);
+});
+test('teacher can record parent contact during leave creation; student input cannot set it',()=>{
+  const t=setup();t.c.notifyNewLeave=()=>{};
+  const row={key:'student',type:'事假',from:'2026/10/23',fromP:1,to:'2026/10/23',toP:2,parentContact:true};
+  t.c.addLeave({teacher:true,key:'導師'},row);
+  const first=t.c.leaveRows()[0];
+  assert.equal(t.eval(`controlRead('LEAVE_PARENT:${first.id}',{}).contacted`),true);
+  t.c.addLeave({key:'student'},{...row,fromP:3,toP:4});
+  const second=t.c.leaveRows()[1];
+  assert.equal(t.eval(`controlRead('LEAVE_PARENT:${second.id}',{}).contacted`),undefined);
+});
 test('unfinished duty remains queued across same-day reads and continues next school day',()=>{
   const t=dutySetup(),r=t.c.dutyStateV2({teacher:true}),key=r.today.list[0];
   t.c.dutyChangeV2({teacher:true},{action:'bad',key});t.c.dutyStateV2({teacher:true});
