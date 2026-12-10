@@ -4526,9 +4526,9 @@ function tradeRows() {
     };
   }).filter(t => t.id && !isNaN(t.t));
 }
-/** 每週資金只提供學生，固定日期事件讓同週多次開啟與下單保持一致。 */
+/** 學生依原生效日、導師自 2026/12/14 起每週一補充；不改寫導師舊交易的資金。 */
 function investBook(trades, prices, days, key) {
-  const grants = key === CONFIG.TEACHER_NAME ? [] : InvestEngine.weeklyGrants(ymd(new Date()));
+  const grants = InvestEngine.weeklyGrants(ymd(new Date())).filter(g => key !== CONFIG.TEACHER_NAME || g.d >= '2026/12/14');
   return InvestEngine.book(trades, prices, days, grants);
 }
 /** 每個人從第一次下單到現在的帳本（不分季、不歸零） */

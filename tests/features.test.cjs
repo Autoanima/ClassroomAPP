@@ -587,7 +587,7 @@ test('homework penalties are cumulative across exam windows and respect the requ
   assert.match(section,/hwLatePenalties\(rst, toT\)/); assert.ok(!section.includes('fromT'));
 });
 
-test('weekly investment funds accrue once per week, survive refresh, and exclude teacher',()=>{
+test('weekly investment funds accrue once per week, survive refresh, and preserve pre-launch teacher capital',()=>{
   const t=setup('2026-11-21T08:00:00Z'), E=t.c.InvestEngine;
   assert.equal(E.weeklyGrants('2026/11/20').length,0);
   assert.equal(E.weeklyGrants('2026/11/22').length,1);
@@ -598,6 +598,17 @@ test('weekly investment funds accrue once per week, survive refresh, and exclude
   assert.equal(t.c.investBook([],{},[],t.eval('CONFIG.TEACHER_NAME')).avail,1000);
   t.setTime('2026-11-30T00:00:00Z');
   assert.equal(t.c.investBook([],{},[],'student').avail,1030);
+});
+test('teacher receives ten investment coins each Monday from launch without duplication or retroactive funding',()=>{
+  const t=setup('2026-12-13T08:00:00Z'), key=t.eval('CONFIG.TEACHER_NAME');
+  assert.equal(t.c.investBook([],{},[],key).avail,1000);
+  t.setTime('2026-12-14T00:00:00Z');
+  assert.equal(t.c.investBook([],{},[],key).avail,1010);
+  assert.equal(t.c.investBook([],{},[],key).avail,1010);
+  t.setTime('2026-12-20T08:00:00Z');
+  assert.equal(t.c.investBook([],{},[],key).avail,1010);
+  t.setTime('2026-12-21T00:00:00Z');
+  assert.equal(t.c.investBook([],{},[],key).avail,1020);
 });
 test('weekly funds cover orders and do not inflate investment returns or trade eligibility',()=>{
   const t=setup('2026-11-30T08:00:00Z'), E=t.c.InvestEngine;
