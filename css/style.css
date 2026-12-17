@@ -628,6 +628,7 @@ body:not([data-tab="seats"]) .swapbar { display: none; }
 
 /* 外掃區圖表（直式走廊：上＝南、下＝北） */
 .od-wrap { margin: 6px 0 0; }
+.od-toolbar { display: flex; justify-content: flex-end; max-width: 560px; margin: 0 auto 6px; }
 .od { position: relative; width: 100%; max-width: 560px; margin: 0 auto; container-type: inline-size; }
 .od.checking { max-width: 460px; }
 .od-svg { position: absolute; inset: 0; width: 100%; height: 100%; }

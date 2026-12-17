@@ -1899,15 +1899,18 @@
     const G = D.outdoor, check = mode === 'check';
     // 檢查時只看走廊（畫面比較大）；工作分配時連兩側名牌一起
     const vx = check ? 95 : 0, vw = check ? 375 : OV.W, H = OV.H;
+    const reversed = !!ui.outdoorReversed, xSum = 2 * vx + vw;
+    const landmark = (x, y, cls, label) =>
+      `<text x="${x}" y="${y}" class="${cls}" text-anchor="middle"${reversed ? ` transform="rotate(180 ${x} ${y - 5})"` : ''}>${label}</text>`;
     const pct = (v, t) => (v / t * 100).toFixed(3) + '%';
     const R = (r, attrs) => { const [x, y, w, h] = ovRect(r); return `<rect x="${x.toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" ${attrs}/>`; };
     let s = `<svg class="od-svg" viewBox="${vx} 0 ${vw} ${H}" preserveAspectRatio="none" aria-hidden="true">
       <defs><marker id="odArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4" markerHeight="4" orient="auto"><path d="M1 1 L8 5 L1 9" fill="none" stroke="#aab4bd" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
+      <g${reversed ? ` transform="translate(${xSum} ${H}) rotate(180)"` : ''}>
       ${R([74, 287, 574, 85], 'fill="#f7dcdc" stroke="#333" stroke-width="1"')}${R([648, 287, 575, 85], 'fill="#daefe1" stroke="#333" stroke-width="1"')}
       ${R([74, 280, 1151, 7], 'fill="#8b5cf6"')}${R([74, 369, 1151, 6], 'fill="#8b5cf6"')}
-      <text x="285" y="22" class="od-dir" text-anchor="middle">▲ 南</text><text x="285" y="1222" class="od-dir" text-anchor="middle">▼ 北</text>
-      <text x="${check ? 440 : 480}" y="1165" class="od-lm" text-anchor="middle">警衛室</text><text x="140" y="614" class="od-lm" text-anchor="middle">司令台</text>
-      <text x="${check ? 110 : 150}" y="60" class="od-side" text-anchor="middle">東側</text><text x="${check ? 455 : 420}" y="60" class="od-side" text-anchor="middle">西側</text>`;
+      ${landmark(check ? 440 : 480, 1165, 'od-lm', '警衛室')}${landmark(140, 614, 'od-lm', '司令台')}
+      ${landmark(check ? 110 : 150, 60, 'od-side', '東側')}${landmark(check ? 455 : 420, 60, 'od-side', '西側')}`;
     G.shapes.forEach(x => {
       const [rx, ry, rw, rh] = ovRect([x.x, x.y, x.w, x.h]);
       if (x.t === 'glass' || x.t === 'glass2') {
@@ -2013,10 +2016,13 @@
       const fx = E ? t.x + t.w : t.x;
       s += arrow(fx, t.y + t.h / 2, ...labelTip(t.it, fx, itemY));
     });
-    s += `</svg>`;
+    s += `</g><text x="285" y="22" class="od-dir" text-anchor="middle">▲ ${reversed ? '北' : '南'}</text><text x="285" y="1222" class="od-dir" text-anchor="middle">▼ ${reversed ? '南' : '北'}</text></svg>`;
     const edit = !check && canRoster();
     const nameBtn = (key, name, sub) => `<button type="button" class="od-nm${name ? '' : ' empty'}${name && name === settings.me ? ' me' : ''}"${edit ? ` data-od="${key}"` : ' tabindex="-1"'}><b>${name && onCleaningLeave(name) ? `<span class="od-leave-pause" title="${esc(name + '：' + onCleaningLeave(name).join('、'))}">⏸︎</span>` : esc(name || '未設定')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
-    const box = ([x, y, w, h]) => `left:${pct(x - vx, vw)};top:${pct(y, H)};width:${pct(w, vw)};height:${pct(h, H)}`;
+    const box = ([x, y, w, h]) => {
+      if (reversed) { x = xSum - x - w; y = H - y - h; }
+      return `left:${pct(x - vx, vw)};top:${pct(y, H)};width:${pct(w, vw)};height:${pct(h, H)}`;
+    };
     let c = '';
     OUT_ITEMS.forEach(it => {
       const r = ovRect(it.hit);
@@ -2046,8 +2052,20 @@
       for (let i = 0; i < j.slots; i++) c += nameBtn(`${j.id}:${i}`, names[i], i === j.slots - 1 ? what : '');
       c += `</div>`;
     });
-    return `<div class="od-wrap"><div class="od${edit ? ' editable' : ''}${check ? ' checking' : ''}" style="aspect-ratio:${vw}/${H}">${s}${c}</div></div>`;
+    return `<div class="od-wrap" data-outdoor-map="${mode}"><div class="od-toolbar"><button type="button" class="btn" data-outdoor-flip aria-label="切換外掃區地圖方向，目前${reversed ? '北上南下' : '南上北下'}">↻ ${reversed ? '北上南下' : '南上北下'}</button></div><div class="od${edit ? ' editable' : ''}${check ? ' checking' : ''}" style="aspect-ratio:${vw}/${H}">${s}${c}</div></div>`;
   }
+  document.addEventListener('click', e => {
+    const button = e.target.closest('[data-outdoor-flip]');
+    if (!button || !roster?.outdoor) return;
+    const mode = button.closest('[data-outdoor-map]').dataset.outdoorMap;
+    ui.outdoorReversed = !ui.outdoorReversed;
+    saveUi();
+    document.querySelectorAll('[data-outdoor-map]').forEach(map => {
+      map.outerHTML = outdoorDiagram(roster.outdoor, map.dataset.outdoorMap);
+    });
+    if (ui.area === 'out') refresh();
+    document.querySelector(`[data-outdoor-map="${mode}"] [data-outdoor-flip]`)?.focus({ preventScroll: true });
+  });
   $('#jobsList').addEventListener('click', e => {
     const b = e.target.closest('[data-od]');
     if (b && canRoster()) openOutdoorSlot(b.dataset.od);
