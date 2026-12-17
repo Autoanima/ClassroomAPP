@@ -663,10 +663,12 @@ body:not([data-tab="seats"]) .swapbar { display: none; }
 .oit.ostrip { background: rgba(139,92,246,.15); }
 
 /* 內掃／外掃切換與外掃檢查 */
-.area-bar { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 4px 12px; margin: 4px 16px 0; }
+.area-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 4px 8px; margin: 4px 16px 0; }
+#areaSw { grid-column: 2; grid-row: 1; }
+#cleanFlip { grid-column: 3; grid-row: 1; justify-self: end; white-space: nowrap; padding: 5px 10px; font-size: 13px; }
 .area-bar .subsw button { padding: 5px 12px; font-size: 14px; }
 /* 省垂直空間：區域切換和圖例放同一行；工具列一行；底下留位置給「匯出報表」按鈕 */
-.area-bar .legend { margin: 0; gap: 8px; font-size: 12px; }
+.area-bar .legend { grid-column: 1 / -1; margin: 0; gap: 8px; font-size: 12px; }
 .area-bar .lg { width: 16px; height: 16px; font-size: 10px; }
 #tab-clean .map-tools { margin: 4px 16px 2px; flex-wrap: nowrap; }
 #tab-clean .zoom button { width: 28px; height: 28px; font-size: 15px; }

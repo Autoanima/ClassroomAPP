@@ -318,6 +318,7 @@
   // ── 地圖繪製 ──
   // 老師視角＝整張圖轉 180 度：位置對調，但文字保持正向
   const flipOn = () => ui.view === 'teacher';
+  const indoorFlipOn = () => ui.indoorReversed ?? flipOn();
 
   // ── 緊縮排列：物件寬度不變，只把物件之間橫向的空隙縮到 GAP，讓整間教室塞進手機寬度 ──
   // 座位、玻璃、花圃等「實體」物件會擋住壓縮；地板、走廊、黑板（stretch）跟著縮窄；
@@ -405,32 +406,33 @@
   const layout = mode => (isCompact(mode) ? compactLayout() : ORIGINAL);
   const boxOf = mode => (mode === 'seats' ? layout(mode).seatBox : layout(mode).box);
   const pc = f => (f * 100).toFixed(3) + '%';
-  function rectStyle(s, box) {
+  function rectStyle(s, box, flipped) {
     const W = box.x1 - box.x0, H = box.y1 - box.y0;
     let x = s.x, y = s.y;
-    if (flipOn()) { x = box.x0 + box.x1 - s.x - s.w; y = box.y0 + box.y1 - s.y - s.h; }
+    if (flipped) { x = box.x0 + box.x1 - s.x - s.w; y = box.y0 + box.y1 - s.y - s.h; }
     return `left:${pc((x - box.x0) / W)};top:${pc((y - box.y0) / H)};width:${pc(s.w / W)};height:${pc(s.h / H)};`;
   }
-  function relPt(s, [px, py]) {
+  function relPt(s, [px, py], flipped) {
     let fx = (px - s.x) / s.w, fy = (py - s.y) / s.h;
-    if (flipOn()) { fx = 1 - fx; fy = 1 - fy; }
+    if (flipped) { fx = 1 - fx; fy = 1 - fy; }
     return [fx, fy];
   }
-  const clipStyle = s => (s.poly ? `clip-path:polygon(${s.poly.map(p => relPt(s, p).map(pc).join(' ')).join(',')});` : '');
+  const clipStyle = (s, flipped) => (s.poly ? `clip-path:polygon(${s.poly.map(p => relPt(s, p, flipped).map(pc).join(' ')).join(',')});` : '');
   const inBox = (s, b) => s.x < b.x1 && s.x + s.w > b.x0 && s.y < b.y1 && s.y + s.h > b.y0;
   const vert = s => s.h > s.w * 1.3;
-  const atStyle = (s, p) => { const [fx, fy] = relPt(s, p); return `left:${pc(fx)};top:${pc(fy)}`; };
+  const atStyle = (s, p, flipped) => { const [fx, fy] = relPt(s, p, flipped); return `left:${pc(fx)};top:${pc(fy)}`; };
 
   function mapHtml(mode, opts = {}) {
     const box = boxOf(mode);
     const L = layout(mode);
     const live = mode !== 'seats';
+    const flipped = mode === 'clean' ? indoorFlipOn() : flipOn();
     let h = '';
     // 座位圖只畫教室牆壁和黑板溝，不畫掃地用的東西
     L.deco.forEach(s => {
       if (!inBox(s, box) || (!live && !['room', 'ledge'].includes(s.cls))) return;
       const r = !live && s.cls === 'room' ? { ...s, h: box.y1 - s.y - 2 } : s; // 座位圖：後牆畫在範圍底部
-      h += `<div class="d d--${s.cls}" style="${rectStyle(r, box)}"></div>`;
+      h += `<div class="d d--${s.cls}" style="${rectStyle(r, box, flipped)}"></div>`;
     });
     L.items.forEach(it => {
       if (!inBox(it, box)) return;
@@ -439,32 +441,32 @@
       const label = (!live && it.seatLabel) || it.short || (it.no && !it.bin ? it.name + it.no : it.name);
       let inner;
       if (it.floor) {
-        inner = `<span class="floor-chip" style="${atStyle(it, it.labelAt)}">${live ? '🧹 ' : ''}${esc(label)}${live ? '<span class="badge"></span>' : ''}</span>`;
+        inner = `<span class="floor-chip" style="${atStyle(it, it.labelAt, flipped)}">${live ? '🧹 ' : ''}${esc(label)}${live ? '<span class="badge"></span>' : ''}</span>`;
       } else if (it.bin) {
         inner = '';
       } else if (it.labelAt) {
-        inner = `<span class="lbl at${vert(it) ? ' v' : ''}" style="${atStyle(it, it.labelAt)}">${esc(label)}</span>`;
+        inner = `<span class="lbl at${vert(it) ? ' v' : ''}" style="${atStyle(it, it.labelAt, flipped)}">${esc(label)}</span>`;
       } else {
         inner = `<span class="lbl${vert(it) ? ' v' : ''}">${esc(label)}</span>`;
       }
-      const style = rectStyle(it, box) + clipStyle(it);
+      const style = rectStyle(it, box, flipped) + clipStyle(it, flipped);
       if (live) {
         h += `<button type="button" class="${cls}" data-id="${it.id}" aria-label="${esc(it.full)}" style="${style}">${inner}${it.floor ? '' : '<span class="badge"></span>'}<span class="mk"></span></button>`;
       } else {
         h += `<div class="${cls} deco${it.id === 'desk' ? ' desk' : ''}"${['desk', 'board'].includes(it.id) ? ' data-tch="1"' : ''} style="${style}">${inner}</div>`;
       }
       if (it.bin && live) {
-        h += `<div class="binlbl" style="${rectStyle({ x: it.x - 8, y: it.y + it.h + 10, w: it.w + 16, h: 118 }, box)}"><span>${esc(it.name)}</span></div>`;
+        h += `<div class="binlbl" style="${rectStyle({ x: it.x - 8, y: it.y + it.h + 10, w: it.w + 16, h: 118 }, box, flipped)}"><span>${esc(it.name)}</span></div>`;
       }
     });
     L.cols.forEach((c, i) => {
-      h += `<div class="collbl" style="${rectStyle({ x: c.x - 10, y: L.colLabelY ?? D.colLabelY, w: D.seatW + 20, h: 28 }, box)}">第${i + 1}排</div>`;
+      h += `<div class="collbl" style="${rectStyle({ x: c.x - 10, y: L.colLabelY ?? D.colLabelY, w: D.seatW + 20, h: 28 }, box, flipped)}">第${i + 1}排</div>`;
     });
     L.seats.forEach(s => {
       if (mode === 'seats') {
-        h += `<button type="button" class="seat ${opts.seatClass ? opts.seatClass(s) : ''}" data-seat="${s.id}" aria-label="第${s.col}排第${s.row}個" style="${rectStyle(s, box)}">${opts.seatHtml ? opts.seatHtml(s) : ''}</button>`;
+        h += `<button type="button" class="seat ${opts.seatClass ? opts.seatClass(s) : ''}" data-seat="${s.id}" aria-label="第${s.col}排第${s.row}個" style="${rectStyle(s, box, flipped)}">${opts.seatHtml ? opts.seatHtml(s) : ''}</button>`;
       } else {
-        h += `<div class="seat ghost" style="${rectStyle(s, box)}"><span>第${s.row}個</span></div>`;
+        h += `<div class="seat ghost" style="${rectStyle(s, box, flipped)}"><span>第${s.row}個</span></div>`;
       }
     });
     return h;
@@ -851,6 +853,10 @@
     $('#areaSw').hidden = !both && !isTeacher();
     $('.foot-hint').innerHTML = isViewer() ? '點地圖上的地方，可以看到是誰負責打掃。' : '點地圖上的物件或地板即可記錄。<br>按右下角「匯出報表」彙整並通知。';
     document.querySelectorAll('#areaSw [data-area]').forEach(b => b.setAttribute('aria-selected', b.dataset.area === ui.area));
+    const flip = $('#cleanFlip');
+    flip.hidden = ui.area === 'out' && !roster?.outdoor;
+    flip.setAttribute('aria-pressed', ui.area === 'out' ? !!ui.outdoorReversed : indoorFlipOn());
+    flip.setAttribute('aria-label', ui.area === 'out' ? '顛倒外掃區地圖' : '顛倒內掃區地圖');
     $('#cleanIn').hidden = ui.area !== 'in';
     $('#cleanOut').hidden = ui.area !== 'out';
     if (ui.area === 'out') renderOutClean();
@@ -860,9 +866,19 @@
   function renderOutClean() {
     const O = roster?.outdoor;
     $('#outMap').innerHTML = O
-      ? `<p class="muted small center">${isViewer() ? '上下滑動看整條走廊，點物件可以看到負責的同學' : '上下滑動看整條走廊，點物件就能記錄（點了才會顯示負責的同學）'}${outZone() ? `｜你負責${D.outdoor.zones[outZone()]}` : ''}</p>${outdoorDiagram(O, 'check')}`
+      ? outdoorDiagram(O, 'check')
       : `<div class="panel"><p>還沒有連結外掃區。${isTeacher() ? '請到「👥 工作分配 → 🌳 外掃區工作分配」貼上外掃試算表的網址。' : '請導師先連結外掃區。'}</p></div>`;
   }
+  $('#cleanFlip').addEventListener('click', () => {
+    if (ui.area === 'out') {
+      flipOutdoorMaps();
+    } else {
+      ui.indoorReversed = !indoorFlipOn();
+      saveUi();
+      renderMap('clean');
+      renderArea();
+    }
+  });
   $('#areaSw').addEventListener('click', e => {
     const b = e.target.closest('[data-area]');
     if (!b) return;
@@ -2016,7 +2032,7 @@
       const fx = E ? t.x + t.w : t.x;
       s += arrow(fx, t.y + t.h / 2, ...labelTip(t.it, fx, itemY));
     });
-    s += `</g><text x="285" y="22" class="od-dir" text-anchor="middle">▲ ${reversed ? '北' : '南'}</text><text x="285" y="1222" class="od-dir" text-anchor="middle">▼ ${reversed ? '南' : '北'}</text></svg>`;
+    s += `</g><text x="285" y="22" class="od-dir" text-anchor="middle">▲ ${reversed ? '朝向警衛室' : '朝向國中部'}</text><text x="285" y="1222" class="od-dir" text-anchor="middle">▼ ${reversed ? '朝向國中部' : '朝向警衛室'}</text></svg>`;
     const edit = !check && canRoster();
     const nameBtn = (key, name, sub) => `<button type="button" class="od-nm${name ? '' : ' empty'}${name && name === settings.me ? ' me' : ''}"${edit ? ` data-od="${key}"` : ' tabindex="-1"'}><b>${name && onCleaningLeave(name) ? `<span class="od-leave-pause" title="${esc(name + '：' + onCleaningLeave(name).join('、'))}">⏸︎</span>` : esc(name || '未設定')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
     const box = ([x, y, w, h]) => {
@@ -2052,20 +2068,26 @@
       for (let i = 0; i < j.slots; i++) c += nameBtn(`${j.id}:${i}`, names[i], i === j.slots - 1 ? what : '');
       c += `</div>`;
     });
-    return `<div class="od-wrap" data-outdoor-map="${mode}"><div class="od-toolbar"><button type="button" class="btn" data-outdoor-flip aria-label="切換外掃區地圖方向，目前${reversed ? '北上南下' : '南上北下'}">↻ ${reversed ? '北上南下' : '南上北下'}</button></div><div class="od${edit ? ' editable' : ''}${check ? ' checking' : ''}" style="aspect-ratio:${vw}/${H}">${s}${c}</div></div>`;
+    return `<div class="od-wrap" data-outdoor-map="${mode}">${check ? '' : `<div class="od-toolbar"><button type="button" class="btn" data-outdoor-flip aria-pressed="${reversed}">顛倒</button></div>`}<div class="od${edit ? ' editable' : ''}${check ? ' checking' : ''}" style="aspect-ratio:${vw}/${H}">${s}${c}</div></div>`;
   }
   document.addEventListener('click', e => {
     const button = e.target.closest('[data-outdoor-flip]');
     if (!button || !roster?.outdoor) return;
-    const mode = button.closest('[data-outdoor-map]').dataset.outdoorMap;
+    flipOutdoorMaps();
+    document.querySelector('[data-outdoor-flip]')?.focus({ preventScroll: true });
+  });
+  function flipOutdoorMaps() {
+    if (!roster?.outdoor) return;
     ui.outdoorReversed = !ui.outdoorReversed;
     saveUi();
     document.querySelectorAll('[data-outdoor-map]').forEach(map => {
       map.outerHTML = outdoorDiagram(roster.outdoor, map.dataset.outdoorMap);
     });
-    if (ui.area === 'out') refresh();
-    document.querySelector(`[data-outdoor-map="${mode}"] [data-outdoor-flip]`)?.focus({ preventScroll: true });
-  });
+    if (ui.area === 'out') {
+      $('#cleanFlip').setAttribute('aria-pressed', ui.outdoorReversed);
+      refresh();
+    }
+  }
   $('#jobsList').addEventListener('click', e => {
     const b = e.target.closest('[data-od]');
     if (b && canRoster()) openOutdoorSlot(b.dataset.od);
