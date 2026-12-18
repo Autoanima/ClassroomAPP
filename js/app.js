@@ -1414,7 +1414,14 @@
     let j;
     try { j = await res.json(); } catch { throw new Error('雲端回應格式錯誤，請確認部署權限為「所有人」'); }
     if (!j.ok) {
-      const err = new Error(/未知的動作/.test(j.error) ? '雲端程式還是舊版，請重新部署 Code.gs' : j.error || '雲端處理失敗');
+      let message = j.error || '雲端處理失敗';
+      if (/未知的動作/.test(message)) message = '雲端程式還是舊版，請重新部署 Code.gs';
+      if (message.includes('還沒有成績，請先在「扣分統計」填成績並按「段考排名」')) {
+        message = message.replace(/還沒有成績，請先在「扣分統計」填成績並按「段考排名」/, isTeacher()
+          ? '尚無排名資料。請到「座位 → 現場選位 → 上傳段考排名」，上傳兩科的排名檔案。'
+          : '尚無排名資料，請等導師上傳後再查看。');
+      }
+      const err = new Error(message);
       err.code = j.code;
       if (j.code === 'session' && usesSid()) relogin('登入已過期，請重新輸入身分證字號');
       if (j.code === 'token' && isTeacher() && action !== 'staffLogin' && action !== 'login') relogin('密碼已變更，請重新登入');
@@ -2540,9 +2547,10 @@
   async function fingerprint() {
     try {
       const tags = await Promise.all(WATCH.map(async u => {
-        const r = await fetch(u, { method: 'HEAD', cache: 'no-store' });
+        const r = await fetch(u, { cache: 'no-store' });
         if (!r.ok) throw new Error(r.status);
-        return r.headers.get('etag') || r.headers.get('last-modified') || '';
+        const digest = await crypto.subtle.digest('SHA-256', await r.arrayBuffer());
+        return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
       }));
       return tags.join('|');
     } catch { return null; }

@@ -1320,8 +1320,9 @@
     // 裝飾：用到雲端硬碟的配件就一起下載圖片
     if (r.deco && JSON.stringify(r.deco) !== JSON.stringify(decos)) {
       decos = r.deco; store.set(K.decos, decos); changed = true;
-      if (Object.values(decos).flat().some(l => l.acc.startsWith('d:') && !accImg[l.acc])) await A.loadAccImages().catch(() => {});
     }
+    const missing = [...new Set(Object.values(decos).flat().map(l => l.acc).filter(id => id?.startsWith('d:') && !accImg[id]))];
+    if (missing.length) await A.loadAccImages(missing, () => A.emit('faces')).catch(() => {});
     if (r.fireworks?.length) A.emit('fireworks', r.fireworks);
     if (r.weather && JSON.stringify(r.weather) !== JSON.stringify(weather)) { weather = r.weather; store.set(K.wx, weather); changed = true; }
     await catalogP;
