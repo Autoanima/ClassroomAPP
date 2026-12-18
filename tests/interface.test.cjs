@@ -164,7 +164,7 @@ test('work capacity display distinguishes draft values and shows the arithmetic'
  const html=c.capacityHtml([{id:'in:J01',cap:27},{id:'out:J01',cap:14}],44,false);
  assert.match(html,/內掃 27 ＋外掃 14/);assert.match(html,/還差 3 個名額/);assert.match(html,/尚未儲存/);
  assert.match(c.capacityHtml([{id:'in:J01',cap:44}],44,true),/名額足夠/);
- assert.ok(read('app.js').includes('root.innerHTML = h + `<div id="jobPickRoot"></div>`'));
+ assert.ok(read('app.js').includes('<div id="workPickSections"></div>'));
 });
 
 

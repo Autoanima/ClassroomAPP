@@ -150,7 +150,7 @@ function doPost(e) {
       if (who.role !== 'G') { const code = faceCode(who.key), current = code && getStudents().students.find(k => faceCode(k) === code); if(current) who.key = current; }
       if (who.role !== 'G' && ignoredStudents().has(who.key)) return json({ok:false,error:'此帳號已暫停參與班務',code:'session'});
       const ok = who.role === 'G' ? GUEST_OK[req.action]
-        : who.role === 'C' ? CADRE_OK[req.action] || (CHECKER_OK[req.action] && isInspector(who.key))
+        : who.role === 'C' ? CADRE_OK[req.action] || ['stuState', 'stuPick'].includes(req.action) || (CHECKER_OK[req.action] && isInspector(who.key))
         : STUDENT_OK[req.action] || (MONITOR_OK[req.action] && isMonitor(who.key)) || (['addPoints', 'getPoints', 'delPoints'].indexOf(req.action) >= 0 && canScoreKey(who.key));
       if (!ok) return json({ ok: false, error: '沒有權限' });
     } else {
@@ -310,8 +310,16 @@ function doPost(e) {
       case 'investCancel': return json(investCancel(who, String(req.id || '')));
       case 'uploadFace': return json(uploadFace(req.code, req.data));
       case 'setFaceFolder': return json(setFaceFolder(req.url));
-      case 'selState': case 'selLoad': case 'selCmd': case 'selAssign': case 'selBlock':
-      case 'stuState': case 'stuWish': case 'stuPick': throw new Error('線上選位已移除，請使用現場選位。');
+      case 'selState': case 'selLoad': case 'selCmd':
+        if (!who.teacher) throw new Error('只有導師可以管理線上選位');
+        return json(req.action === 'selState' ? selState(req.v) : req.action === 'selLoad' ? selLoad(who, req) : selCmd(req.cmd));
+      case 'stuState': case 'stuPick':
+        if (who.teacher || who.role === 'G') throw new Error('請以同學帳號進入線上選位');
+        if (req.action === 'stuState') return json(stuState(who.key, req.v));
+        return json(stuMutate(who.key, (S, now) => {
+          if (req.round !== S.loadedAt) throw new Error('選位輪次已變更，請重新確認');
+          SelEngine.pick(S, who.key, String(req.seat || ''), now);
+        }));
       default: return json({ ok: false, error: '未知的動作：' + req.action });
     }
   } catch (err) {
@@ -2977,28 +2985,28 @@ function uploadFace(code, data) {
 // ── 線上選位：狀態存在 Script Properties（分段）＋快取，輪詢時不碰試算表 ──
 function selRead() {
   const cache = CacheService.getScriptCache();
-  const c = cache.get('SEL');
+  const c = cache.get('SEL_ONLINE');
   if (c) return JSON.parse(c);
   const props = PropertiesService.getScriptProperties();
-  const n = Number(props.getProperty('SEL_N') || 0);
+  const n = Number(props.getProperty('SEL_ONLINE_N') || 0);
   let s = '';
-  for (let i = 0; i < n; i++) s += props.getProperty('SEL_' + i) || '';
+  for (let i = 0; i < n; i++) s += props.getProperty('SEL_ONLINE_' + i) || '';
   const S = s ? JSON.parse(s) : { v: 0, status: 'idle' };
-  cache.put('SEL', JSON.stringify(S), 21600);
+  cache.put('SEL_ONLINE', JSON.stringify(S), 21600);
   return S;
 }
 function selWrite(S) {
   S.v = (S.v || 0) + 1;
   const s = JSON.stringify(S);
   const props = PropertiesService.getScriptProperties();
-  const old = Number(props.getProperty('SEL_N') || 0);
+  const old = Number(props.getProperty('SEL_ONLINE_N') || 0);
   const parts = {};
   let n = 0;
-  for (let i = 0; i < s.length; i += 2500) parts['SEL_' + n++] = s.slice(i, i + 2500); // 每段不超過 9KB
-  parts.SEL_N = String(n);
+  for (let i = 0; i < s.length; i += 2500) parts['SEL_ONLINE_' + n++] = s.slice(i, i + 2500); // 每段不超過 9KB
+  parts.SEL_ONLINE_N = String(n);
   props.setProperties(parts);
-  for (let i = n; i < old; i++) props.deleteProperty('SEL_' + i);
-  CacheService.getScriptCache().put('SEL', s, 21600);
+  for (let i = n; i < old; i++) props.deleteProperty('SEL_ONLINE_' + i);
+  CacheService.getScriptCache().put('SEL_ONLINE', s, 21600);
   return S;
 }
 const needsTick = S => S.status === 'open' && S.deadline && Date.now() >= S.deadline;
@@ -3024,25 +3032,21 @@ function selTeacher(fn) {
   const S = selMutate((S, now) => { if (!S.status || S.status === 'idle') throw new Error('目前沒有進行選位'); fn(S, now); });
   return { ok: true, sel: S, now: Date.now() };
 }
-function selLoad(req) {
-  const seats = (req.seats || []).map(String).filter(x => /^\d+-\d+$/.test(x));
+function selLoad(who, req) {
+  const seats = [...new Set((req.seats || []).map(String).filter(x => /^\d+-\d+$/.test(x)))];
   if (!seats.length) throw new Error('沒有座位資料');
-  const r = readPeople();
-  if (!r.source) throw new Error('找不到排名檔：請在「' + CONFIG.FOLDER_NAME + '」資料夾放一份檔名含「排名」或「成績」的試算表（需有「名次」欄）');
-  const ranked = r.people.filter(p => !isNaN(p.rank)).sort((a, b) => a.rank - b.rank || a.key.localeCompare(b.key));
-  const noRank = r.people.filter(p => isNaN(p.rank));
-  const ranks = {};
-  ranked.forEach(p => { ranks[p.key] = p.rank; });
-  CacheService.getScriptCache().remove('IDMAP');
+  const ranking = rankOrder(who, req.exam);
+  if (!ranking.order.length || seats.length < ranking.order.length) throw new Error('可選座位不足，請先確認座位數量與學生名單');
+  const ranks = Object.fromEntries(ranking.order.filter(k => ranking.detail[k]).map(k => [k, ranking.detail[k].rank]));
   const S = withLock(() => {
-    const old = selRead();
-    return selWrite(SelEngine.create({
-      v: old.v, now: Date.now(), seats: seats, source: r.source,
-      perTurn: Math.max(0, Number(req.perTurn) || 0), maxWishes: Math.max(0, Math.min(10, Number(req.maxWishes) || 0)),
-      order: ranked.concat(noRank).map(p => p.key), ranks: ranks,
-      noRank: noRank.map(p => p.key), noId: r.people.filter(p => !p.id).map(p => p.key),
-      blocked: old.blocked || [],
-    }));
+    const old = selRead(), now = Date.now();
+    if (['ready', 'open', 'paused'].includes(old.status)) throw new Error('已有一輪線上選位');
+    const next = SelEngine.create({
+      v: old.v, now, seats, source: ranking.label, perTurn: 0, maxWishes: 0,
+      order: ranking.order, ranks, noRank: ranking.noRank,
+    });
+    SelEngine.command(next, 'open', now);
+    return selWrite(next);
   });
   return { ok: true, sel: S, now: Date.now() };
 }
@@ -3054,17 +3058,19 @@ function selCmd(cmd) {
   if (cmd === 'apply') {
     let seats = {};
     const S = selMutate(S => {
-      if (S.status !== 'done') throw new Error('選位結束後才能套用');
+      if (S.status !== 'done' || S.order.some(k => !S.picks[k])) throw new Error('所有同學選完後才能套用');
+      if (S.applied) { seats = getSeats(); return; }
       Object.keys(S.picks).forEach(k => { seats[S.picks[k]] = k; });
+      seats = writeSeats(seats);
       S.applied = true;
       const log = getSheet(SHEET_SELLOG, HEAD_SELLOG);
       const now = new Date();
       const rows = S.order.filter(k => S.picks[k]).map((k, i) => [now, i + 1, S.ranks[k] || '', k, S.picks[k], ({ wish: '志願', self: '自選', teacher: '老師指定', auto: '系統分配' })[S.how[k]] || '', S.source]);
       if (rows.length) log.getRange(log.getLastRow() + 1, 1, rows.length, HEAD_SELLOG.length).setValues(rows);
     });
-    seats = saveSeats(seats);
     return { ok: true, sel: S, seats: seats, now: Date.now() };
   }
+  if (!['pause', 'resume', 'end'].includes(cmd)) throw new Error('不支援這個選位操作');
   return selTeacher((S, now) => SelEngine.command(S, cmd, now));
 }
 function stuState(key, v) {
@@ -4897,7 +4903,7 @@ var SelEngine = (function () {
     if (!S || !S.status || S.status === 'idle') return { v: S ? S.v || 0 : 0, status: 'idle', now: now };
     var my = S.order.indexOf(k);
     return {
-      v: S.v, status: S.status, now: now, applied: !!S.applied,
+      v: S.v, loadedAt: S.loadedAt, status: S.status, now: now, applied: !!S.applied,
       total: S.order.length, turnPos: S.turn + 1, picked: Object.keys(S.picks).length,
       order: S.order.slice(), ranks: Object.assign({}, S.ranks), source: S.source || '',
       myPos: my + 1, ahead: my >= 0 ? Math.max(0, my - S.turn) : 0,
@@ -5335,7 +5341,7 @@ function classControl(who, c) {
       return workPickView(who);
     case 'jobsSkip':
       if (!who.teacher) throw new Error('只有導師可以跳過選填');
-      withLock(() => { const s = controlRead('WORK_PICK', {}); if (!s.open) throw new Error('尚未開放'); const k = s.order[s.turn]; s.order.push(s.order.splice(s.turn, 1)[0]); controlSave('WORK_PICK', s); controlAudit(who, '選填延後', k, '移至最後'); });
+      withLock(() => { const s = controlRead('WORK_PICK', {}); if (!s.open) throw new Error('尚未開放'); if (s.mode === 'online') throw new Error('線上選填須等目前同學選完'); const k = s.order[s.turn]; s.order.push(s.order.splice(s.turn, 1)[0]); controlSave('WORK_PICK', s); controlAudit(who, '選填延後', k, '移至最後'); });
       return workPickView(who);
     default: return dutyStateV2(who);
   }
@@ -5553,7 +5559,7 @@ function workPickStart(who,c) {
   if(workCapacity(defs,rank.order.length).shortage)throw new Error(workCapacityError(defs,rank.order.length));
   withLock(()=>{
     if(controlRead('WORK_PICK',{}).open)throw new Error('選填已經進行中');
-    const state = {open:true,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,
+    const state = {open:true,mode:c.mode === 'online' ? 'online' : c.mode === 'live' ? 'live' : undefined,order:rank.order,turn:0,picks:{},exam:Number(c.exam)||0,
       label:rank.label,fixed:fixed[0],session:Utilities.getUuid(),started:Date.now(),pendingSync:true};
     controlSave('WORK_PREVIOUS_ROSTER', {session:state.session, roster:rosterWithOutdoor()});
     controlSave('WORK_PICK', state);
@@ -5565,6 +5571,9 @@ function workPickChoose(who,c) {
   withLock(()=>{
     const s=controlRead('WORK_PICK',{}),defs=workDefinitions(),def=defs.find(d=>d.id===c.id);
     skipIgnoredWorkTurns(s);
+    if ((c.session && c.session !== s.session) || (c.current && c.current !== s.order[s.turn])) throw new Error('選填輪次已變更，請重新確認');
+    if (s.mode === 'live' && !who.teacher) throw new Error('現場選填由導師登記');
+    if (s.mode === 'online' && who.teacher) throw new Error('線上選填由輪到的同學自行選擇');
     if(!s.open||(!who.teacher&&s.order[s.turn]!==who.key))throw new Error('還沒輪到你選工作');
     const k=s.order[s.turn];if(!k||!def||!def.cap)throw new Error('這個工作不開放選填');
     if(Object.values(s.picks).filter(id=>id===c.id).length>=def.cap)throw new Error('這個掃區人數已滿');

@@ -320,15 +320,42 @@ test('work selection enforces turn, capacity and locked roles, then persists mor
   t.c.workPickConfigure({teacher:true},{defs:[{id:'in:J06',name:'玻璃',cap:3},{id:'in:DUTY',name:'值日生',cap:4},{id:'in:I1',name:'環保',cap:1}]});
   assert.equal(t.c.workDefinitions().length,3);
   t.eval("getSheet(SHEET_ROSTER,HEAD_ROSTER).appendRow(['J06','玻璃','old',''])");
-  t.c.workPickStart({teacher:true},{exam:0});
+  t.c.workPickStart({teacher:true},{exam:0,mode:'online'});
   assert.equal(t.eval("getSheet(SHEET_ROSTER,HEAD_ROSTER).rows[1][2]"),'');
   assert.equal(t.eval("controlRead('WORK_PREVIOUS_ROSTER',{}).roster.jobs.J06[0]"),'old');
   assert.throws(()=>t.c.workPickChoose({key:'helper'},{id:'in:J06'}),/還沒輪到/);
+  assert.throws(()=>t.c.workPickChoose({teacher:true},{id:'in:J06'}),/自行選擇/);
   t.c.workPickChoose({key:'cadre'},{id:'in:J06'});
   assert.equal(t.eval("controlRead('ROSTER_EXTRA_IN',{}).J06[0]"),'cadre');
   for(const key of ['inspector','helper'])t.c.workPickChoose({key},{id:'in:J06'});
   assert.equal(t.eval("controlRead('ROSTER_EXTRA_IN',{})").J06.length,3);
   assert.equal(t.c.workPickView({key:'helper'}).open,false);
+});
+test('online seats start from the selected exam and only advance after the current student picks',()=>{
+  const t=setup(), cache=new Map();
+  t.c.CacheService={getScriptCache:()=>({get:k=>cache.get(k),put:(k,v)=>cache.set(k,v)})};
+  t.c.PropertiesService={getScriptProperties:()=>({
+    getProperty:k=>t.props[k]??null, setProperties:values=>Object.assign(t.props,values),
+    deleteProperty:k=>{delete t.props[k];},
+  })};
+  t.c.rankOrder=(_who,exam)=>{
+    assert.equal(exam,1);
+    return {label:'第二次段考班名次',order:['cadre','student'],noRank:[],detail:{cadre:{rank:1},student:{rank:2}}};
+  };
+  t.c.readSession=s=>s==='cadre'?'C|cadre':'S|student';
+  t.c.json=x=>x;
+  const post=req=>t.c.doPost({postData:{contents:JSON.stringify(req)}});
+  const started=t.c.selLoad({teacher:true},{exam:1,seats:['1-1','1-2']}).sel;
+  assert.equal(started.waiting,'cadre');
+  assert.equal(started.deadline,0);
+  assert.equal(post({action:'stuState',sid:'cadre'}).sel.myTurn,true);
+  assert.match(post({action:'selCmd',sid:'cadre',cmd:'reset'}).error,/權限|導師/);
+  assert.match(post({action:'stuPick',sid:'student',round:started.loadedAt,seat:'1-1'}).error,/還沒輪到/);
+  assert.match(post({action:'stuPick',sid:'cadre',round:1,seat:'1-1'}).error,/輪次已變更/);
+  assert.equal(post({action:'stuPick',sid:'cadre',round:started.loadedAt,seat:'1-1'}).ok,true);
+  assert.equal(post({action:'stuState',sid:'student'}).sel.myTurn,true);
+  assert.match(post({action:'stuPick',sid:'student',round:started.loadedAt,seat:'1-1'}).error,/已經被選/);
+  assert.equal(post({action:'stuPick',sid:'student',round:started.loadedAt,seat:'1-2'}).sel.status,'done');
 });
 test('daily repeat preference remains per-user and can retain an older announcement',()=>{
   const t=setup();t.c.getBoard=()=>[{id:'post'}];

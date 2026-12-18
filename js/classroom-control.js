@@ -4,6 +4,8 @@
   const canEdit = () => A.isTeacher() || A.canPoints();
   const call = command => A.api('classControl', { command });
   let jobsWhiteboard=false;
+  let workMode = A.SIM === 'jobs' ? 'live' : null;
+  let jobExam = 0;
   let duty = null, jobs = null, absenceRows = [], dutyBusy = false, jobsBusy = false;
   let dutyDraft = null, dutySaving = false, dutyVersion = 0;
   const options = (keys, selected) => `<option value="">請選擇</option>${keys.map(k => `<option value="${esc(k)}"${k === selected ? ' selected' : ''}>${esc(k)}</option>`).join('')}`;
@@ -64,29 +66,69 @@
   async function loadJobs() {
     if (jobsBusy) return;
     jobsBusy = true;
-    try { if(!A.students().length)await A.loadStudents();jobs = await call({ act: 'jobs' }); A.renderWorkPick(); }
+    try {
+      if (!A.students().length) await A.loadStudents();
+      const next = await call({ act: 'jobs' });
+      if (JSON.stringify(next) !== JSON.stringify(jobs)) {
+        jobs = next;
+        A.renderWorkPick();
+      }
+    }
     catch (err) { const root = $('#jobPickRoot'); if (root) error(root, err, 'jobsReload'); }
     finally { jobsBusy = false; }
   }
   A.renderWorkPick = () => {
+    const sections = $('#workPickSections');
+    if (!sections || !A.started()) return;
+    if (!sections.firstElementChild) {
+      sections.innerHTML = [['live', '🙋 現場依序選工作'], ['online', '🌐 線上選工作']].map(([mode, title]) =>
+        `<details class="jobs-fold" data-work-mode="${mode}"${workMode === mode ? ' open' : ''}><summary>${title}</summary><div data-work-body></div></details>`).join('');
+      sections.querySelectorAll('details').forEach(fold => fold.addEventListener('toggle', () => {
+        if (!fold.isConnected) return;
+        if (!fold.open) {
+          if (workMode === fold.dataset.workMode) { workMode = null; A.endWorkWhiteboard(); A.renderWorkPick(); }
+          return;
+        }
+        workMode = fold.dataset.workMode;
+        sections.querySelectorAll('[data-work-mode][open]').forEach(other => { if (other !== fold) other.open = false; });
+        A.endWorkWhiteboard();
+        A.renderWorkPick();
+        loadJobs();
+      }));
+    }
+    const host = workMode && sections.querySelector(`[data-work-mode="${workMode}"] > [data-work-body]`);
+    const existing = $('#jobPickRoot');
+    if (!host) { existing?.remove(); return; }
+    if (existing?.parentElement !== host) {
+      existing?.remove();
+      host.innerHTML = '<div id="jobPickRoot"></div>';
+    }
     const root = $('#jobPickRoot'); if (!root || !A.started()) return;
     if (!jobs) { root.innerHTML = '<div class="panel">讀取工作選填中…</div>'; loadJobs(); return; }
     root.classList.toggle('work-whiteboard',jobsWhiteboard);
     document.body.classList.toggle('work-whiteboard-open',jobsWhiteboard);
-    let h = `<div class="panel work-session"><h2>🙋 依序選工作</h2><p>依選座位的段考班名次輪流選填。環保股長職位不變，外掃兩位檢查人員可選填替換；紙容器、塑膠餐盒、廚餘固定由值日生負責。</p><button class="btn" data-cc="jobsReload">重新整理進度</button>`;
-    h+=`<button class="btn work-screen-toggle" data-cc="jobsWhiteboard">${jobsWhiteboard?'↩ 離開選工作白板':'⛶ 選工作白板全畫面'}</button>`;
-    if (jobs.teacher && !A.SIM) h += '<a class="btn" href="?simulate=jobs" target="_blank" rel="noopener">🧪 模擬依序選工作</a>';
+    const online = workMode === 'online';
+    const sameMode = (jobs.mode || 'live') === workMode;
+    const active = jobs.open && sameMode;
+    let h = `<div class="work-session"><h2>${online ? '線上選工作' : '現場依序選工作'}</h2><p>${online ? '依段考班名次輪流選填。輪到你時，用自己的帳號確認一項工作。' : '導師依段考班名次在現場逐位登記工作。'} 環保股長固定；紙容器、塑膠餐盒、廚餘由值日生負責。</p><button class="btn" data-cc="jobsReload">重新整理進度</button>`;
+    if (!online) h += `<button class="btn work-screen-toggle" data-cc="jobsWhiteboard">${jobsWhiteboard?'↩ 離開選工作白板':'⛶ 選工作白板全畫面'}</button>`;
+    if (!online && jobs.teacher && !A.SIM) h += '<a class="btn" href="?simulate=jobs" target="_blank" rel="noopener">🧪 模擬現場依序選工作</a>';
     if (jobs.teacher) {
-      if (jobs.session && (jobs.pendingSync || Object.keys(jobs.picks || {}).length)) h += `<button class="btn" data-cc="jobsApply">同步已選名單到掃地檢查</button>`;
+      if (sameMode && jobs.session && (jobs.pendingSync || Object.keys(jobs.picks || {}).length)) h += `<button class="btn" data-cc="jobsApply">同步已選名單到掃地檢查</button>`;
       h += `<div id="jobCapacitySaved">${capacityHtml(jobs.defs.length?jobs.defs:defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div>`;
       h += `<details class="job-config"><summary>導師設定各掃區人數</summary><p>先停止選填再更改；每位同學一個工作，總名額須足夠全班。</p><div id="jobCapacityDraft">${capacityHtml(defaultDefs(),jobs.capacity?.required ?? A.students().length,!!jobs.defs.length,jobs.capacity?.fixed || 0)}</div><div class="job-cap-grid">${defaultDefs().map(d => `<label>${esc(d.name)}<input type="number" min="0" max="44" data-job-cap="${d.id}" data-name="${esc(d.name)}" value="${d.cap}"${jobs.open || /^out:I/.test(d.id) ? ' disabled' : ''}></label>`).join('')}</div><button class="btn" data-cc="jobsConfig"${jobs.open ? ' disabled' : ''}>儲存人數設定</button></details>`;
-      h += `<div class="actions"><select id="jobPickExam">${['第一次','第二次','第三次'].map((x,i)=>`<option value="${i}">${x}段考順序</option>`).join('')}</select><button class="btn btn--primary" data-cc="jobsStart"${jobs.open ? ' disabled' : ''}>開放新一輪選填</button><button class="btn" data-cc="jobsSkip"${jobs.open ? '' : ' disabled'}>目前同學延後</button><button class="btn" data-cc="jobsStop"${jobs.open ? '' : ' disabled'}>停止選填</button></div>`;
+      h += `<div class="actions"><select id="jobPickExam">${['第一次','第二次','第三次'].map((x,i)=>`<option value="${i}"${i === jobExam ? ' selected' : ''}>${x}段考順序</option>`).join('')}</select><button class="btn btn--primary" data-cc="jobsStart"${jobs.open ? ' disabled' : ''}>開放新一輪選填</button>${online ? '' : `<button class="btn" data-cc="jobsSkip"${active ? '' : ' disabled'}>目前同學延後</button>`}<button class="btn" data-cc="jobsStop"${active ? '' : ' disabled'}>停止選填</button></div>`;
+    }
+    if (!sameMode) {
+      root.innerHTML = h + `<p>${jobs.open ? '另一種選填方式正在進行。' : '目前尚未開放此方式的選填。'}</p></div>`;
+      return;
     }
     const current = jobs.order?.[jobs.turn];
     h += `<p><b>${jobs.open ? `目前輪到：${esc(current || '')}` : jobs.order?.length ? '本輪已結束／停止' : '尚未開放'}</b>${jobs.myTurn ? '・輪到你了，請選擇下方工作！' : ''}</p><div class="work-session-layout"><div class="work-options">`;
     for (const d of jobs.defs) {
       const picked = Object.keys(jobs.picks || {}).filter(k => jobs.picks[k] === d.id), available = d.cap - picked.length;
-      h += `<div class="work-option"><b>${esc(d.name)}</b><span>${picked.length}／${d.cap} 人</span><small>${picked.map(esc).join('、') || '尚無人選'}</small><button class="btn btn--primary" data-cc="jobsPick" data-id="${d.id}"${jobs.open && (jobs.myTurn || jobs.teacher) && available > 0 ? '' : ' disabled'}>${jobs.teacher ? '幫目前同學選這項' : '選這項工作'}</button></div>`;
+      const canPick = online ? jobs.myTurn : jobs.teacher;
+      h += `<div class="work-option"><b>${esc(d.name)}</b><span>${picked.length}／${d.cap} 人</span><small>${picked.map(esc).join('、') || '尚無人選'}</small>${(online ? !jobs.teacher : jobs.teacher) ? `<button class="btn btn--primary" data-cc="jobsPick" data-id="${d.id}"${active && canPick && available > 0 ? '' : ' disabled'}>${online ? '選這項工作' : '幫目前同學選這項'}</button>` : ''}</div>`;
     }
     h += `</div><aside class="work-queue"><h3>完整選填順序（${jobs.order?.length||0} 人）</h3><ol style="--queue-rows:${Math.max(1,Math.ceil((jobs.order?.length||0)/2))}">${(jobs.order||[]).map((k,i)=>`<li class="${jobs.picks?.[k]?'done':i===jobs.turn&&jobs.open?'cur':''}" title="${esc(k)}${jobs.picks?.[k]?'・'+esc(jobs.defs.find(d=>d.id===jobs.picks[k])?.name||'已選'):''}"><span>${i+1}. ${esc(k)}</span><b>${jobs.picks?.[k]?'✓':i===jobs.turn&&jobs.open?'◀':''}</b></li>`).join('')||'<li>尚未開放選填</li>'}</ol><p class="small">◀ 目前輪到　✓ 已選完</p></aside></div></div>`;
     root.innerHTML = h;
@@ -94,6 +136,7 @@
   A.endWorkWhiteboard=()=>{jobsWhiteboard=false;document.body.classList.remove('work-whiteboard-open');$('#jobPickRoot')?.classList.remove('work-whiteboard');};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&jobsWhiteboard){A.endWorkWhiteboard();A.renderWorkPick();}});
   document.addEventListener('input',e=>{
+    if (e.target.id === 'jobPickExam') jobExam = Number(e.target.value);
     if(!e.target.matches('[data-job-cap]'))return;
     const defs=[...document.querySelectorAll('[data-job-cap]')].map(el=>({id:el.dataset.jobCap,cap:Number(el.value)}));
     const root=$('#jobCapacityDraft');if(root)root.innerHTML=capacityHtml(defs,jobs.capacity?.required ?? A.students().length,false,jobs.capacity?.fixed || 0);
@@ -140,7 +183,7 @@
       finally { dutySaving = false; }
 
     } else if (act.startsWith('jobs')) {
-      let command = { act };
+      let command = { act, mode: workMode, session: jobs.session };
       if (act === 'jobsApply') {
         command.session = jobs.session;
         if (!await A.ask('同步目前已選的名單？尚未選填的同學會留在順序中，未選掃區暫時留空。', '同步名單')) return;
@@ -152,7 +195,7 @@
         const cap=jobs.capacity;
         if(cap?.shortage){await A.ask(`內掃 ${cap.inside} ＋外掃 ${cap.outside} ＝ ${cap.total} 個名額；需選填 ${cap.required} 人，還差 ${cap.shortage} 個名額。請調整後儲存。`,'總名額不足');return;}
         command.exam = Number($('#jobPickExam').value); if (!await A.ask('開始新一輪依序選工作？可選掃區的舊人員會清空，保留固定環保股長。每選一位，掃地檢查就會更新。', '開放選填')) return; }
-      if (act === 'jobsPick') { command.id = b.dataset.id; if (!await A.ask('確定選擇這項工作？會留下選填紀錄。', '選這項')) return; }
+      if (act === 'jobsPick') { command.id = b.dataset.id; command.current = jobs.order[jobs.turn]; if (!await A.ask('確定選擇這項工作？會留下選填紀錄。', '選這項')) return; }
       b.disabled = true;
       try { jobs = await call(command); A.renderWorkPick(); await reloadWorkRoster(); toast('已更新工作選填'); } catch(err) { toast(err.message); b.disabled = false; }
     }
@@ -191,8 +234,10 @@
   setInterval(() => {
     if(document.hidden||!A.started()||A.isGuest())return;
     if(A.currentTab()==='duty'&&!document.activeElement?.closest('[data-duty-slot]'))loadDuty();
-    if(A.currentTab()==='jobs'&&!document.activeElement?.closest('.job-config'))loadJobs();
   },15000);
+  setInterval(() => {
+    if (!document.hidden && A.started() && A.currentTab() === 'jobs' && workMode && !document.activeElement?.closest('.job-config, #jobPickExam')) loadJobs();
+  }, 5000);
 
   // 示範模式與正式資料隔離，讓白板和控制頁可在本機試用。
   const fixedDemo = () => A.students().includes(A.roster()?.inspectors?.I1) ? [A.roster().inspectors.I1] : [];
@@ -222,10 +267,12 @@
       if(s.defs.length&&A.SIM)for(const id of ['out:I1','out:I2'])if(!s.defs.some(d=>d.id===id))s.defs.push({id,name:id.endsWith('1')?'外掃北區檢查人員':'外掃南區檢查人員',cap:1});
       if(!s.defs.length) { s.defs=defaultDefs();const missing=A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0);if(A.SIM&&missing>0&&s.defs.length)(s.defs.find(d=>/玻璃/.test(d.name))||s.defs[0]).cap+=missing; }
       if(c.act==='jobsConfig'){if(!A.isTeacher())throw new Error('只有導師可設定');if(s.open)throw new Error('請先停止選填');s.defs=c.defs.filter(d=>/^(in|out):J\d+$|^out:I[12]$/.test(d.id)).map(d=>({...d,cap:/^out:I[12]$/.test(d.id)?1:Math.max(0,Math.min(44,Math.floor(Number(d.cap)||0)))}));}
-      if(c.act==='jobsStart'){if(!A.isTeacher())throw new Error('只有導師可開放');if(s.open)throw new Error('請先停止本輪選填');if(s.defs.reduce((n,d)=>n+d.cap,0)<A.students().length-fixedDemo().length)throw new Error(`總名額不足：目前 ${s.defs.reduce((n,d)=>n+d.cap,0)} 個名額；需選填 ${A.students().length-fixedDemo().length} 人，還差 ${A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0)} 個名額。請調整並儲存。`);const r=await A.testSeatApi('rankOrder',{exam:c.exam});s.order=r.order.filter(k=>!fixedDemo().includes(k));s.turn=0;s.picks={};s.open=true;s.session='demo-'+Date.now();s.appliedAt=0;}
+      if(c.act==='jobsStart'){if(!A.isTeacher())throw new Error('只有導師可開放');if(s.open)throw new Error('請先停止本輪選填');if(s.defs.reduce((n,d)=>n+d.cap,0)<A.students().length-fixedDemo().length)throw new Error(`總名額不足：目前 ${s.defs.reduce((n,d)=>n+d.cap,0)} 個名額；需選填 ${A.students().length-fixedDemo().length} 人，還差 ${A.students().length-fixedDemo().length-s.defs.reduce((n,d)=>n+d.cap,0)} 個名額。請調整並儲存。`);const r=await A.testSeatApi('rankOrder',{exam:c.exam});s.order=r.order.filter(k=>!fixedDemo().includes(k));s.mode=c.mode;s.turn=0;s.picks={};s.open=true;s.session='demo-'+Date.now();s.appliedAt=0;}
       if(c.act==='jobsStop'){if(!A.isTeacher())throw new Error('只有導師可停止');s.open=false;}
       if(c.act==='jobsSkip'&&s.open){if(!A.isTeacher())throw new Error('只有導師可延後');s.order.push(s.order.splice(s.turn,1)[0]);}
       if(c.act==='jobsPick'){
+        if (s.mode === 'live' && !A.isTeacher()) throw new Error('現場選填由導師登記');
+        if (s.mode === 'online' && A.isTeacher()) throw new Error('線上選填由輪到的同學自行選擇');
         if(!s.open||(!A.isTeacher()&&s.order[s.turn]!==me))throw new Error('還沒輪到你');
         const d=s.defs.find(x=>x.id===c.id);if(!d||Object.values(s.picks).filter(x=>x===c.id).length>=d.cap)throw new Error('人數已滿');
         s.picks[s.order[s.turn++]]=c.id;

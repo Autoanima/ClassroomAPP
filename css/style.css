@@ -2526,7 +2526,8 @@ table.pb tfoot td { border-bottom: 0; font-weight: 700; }
 .work-whiteboard-open { overflow:hidden; }
 #jobPickRoot.work-whiteboard { position:fixed;inset:0;z-index:70;height:100dvh;background:var(--bg);padding:8px;overflow:hidden; }
 .work-whiteboard > .work-session { height:100%;margin:0;padding:8px;display:flex;flex-direction:column;gap:5px;overflow:hidden; }
-.work-whiteboard .work-session>h2 { font-size:18px;margin:0; }
+.work-session > h2 { display: none; }
+.work-whiteboard .work-session>h2 { display:block;font-size:18px;margin:0; }
 .work-whiteboard .work-session>p:first-of-type,.work-whiteboard #jobCapacitySaved,.work-whiteboard .job-config,.work-whiteboard a[href*="simulate"] { display:none; }
 .work-whiteboard .work-session>.actions { margin:0;gap:4px; }
 .work-whiteboard .work-session>.actions .btn { padding:4px 8px;font-size:12px; }

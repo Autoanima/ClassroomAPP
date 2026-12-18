@@ -20,7 +20,7 @@
   let faces = store.get(K.faces, {});   // 座號（料05）→ { t, d }
   let sel = null, selSkew = 0;          // 選位狀態（老師：完整；學生：只含自己的資料）
   let sub = store.get(K.sub, A.SIM === 'seats' ? 'live' : 'chart');  // 老師看「座位表」「現場選位」或「線上選位」
-  if(sub==='sel')sub='chart';
+  let onlineExam = 0;
   let live = store.get(K.live, null);   // 現場選位：{ source, order, idx, hist, started, miss, absent }
   let picked = null;                    // 座位表點選：{ seat } 或 { key }（還沒有座位的同學）
   let highlight = new Set(), popSeats = new Set();
@@ -32,7 +32,7 @@
   const cur = () => chart;
   const canLive = () => A.isTeacher() || (!A.isStudent() && A.jobsOf(A.me() || '').roles.some(r => /^副?班長$/.test(r)));
   const selLive = () => !!sel && ['ready', 'open', 'paused'].includes(sel.status);
-  const inSel = () => false; // 線上選位已移除，僅保留現場選位。
+  const inSel = () => sub === 'sel' && !!sel && sel.status !== 'idle';
   const takenOf = () => (!sel || sel.status === 'idle' ? {} : sel.taken || SelEngine.taken(sel));
   const seatById = Object.fromEntries(D.seats.map(s => [s.id, s]));
   const seatName = id => (seatById[id] ? `第${seatById[id].col}排第${seatById[id].row}個` : id);
@@ -143,7 +143,7 @@
       k = takenOf()[s.id];
       const blocked = !k && sel.blocked.includes(s.id);
       if (blocked) c.push('blocked');
-      if (A.isStudent() && sel.myTurn && !k && !blocked) c.push('free');
+      if (!A.isTeacher() && sel.myTurn && !k && !blocked) c.push('free');
       if (A.isStudent() && sel.myWishes.includes(s.id)) c.push('wished');
     } else {
       k = cur()[s.id];
@@ -175,10 +175,12 @@
     const root = $('#seatTop');
     let h = '';
     const whiteboardButton = `<button type="button" data-tr="whiteboard">${A.isWhiteboard?.() ? '↩ 離開白板' : '⛶ 白板全畫面'}</button>`;
+    const onlineTab = `<button type="button" data-sub="sel" aria-selected="${sub === 'sel'}">🌐 線上選位${selLive() ? '<span class="live-dot" title="選位進行中"></span>' : ''}</button>`;
     if (A.isStudent()) {
-      if (!['chart', 'swap'].includes(sub)) sub = 'chart';
+      if (!['chart', 'sel', 'swap'].includes(sub)) sub = 'chart';
       h += `<div class="subsw" role="tablist">
         <button type="button" data-sub="chart" aria-selected="${sub === 'chart'}">📋 座位表${selLive() ? '<span class="live-dot" title="選位進行中"></span>' : ''}</button>
+        ${onlineTab}
         <button type="button" data-sub="swap" aria-selected="${sub === 'swap'}">🔁 交換位置</button>
         ${whiteboardButton}
       </div>`;
@@ -188,12 +190,13 @@
       if (A.isGuest()) sub = 'chart'; // 任課老師：只看座位表
       if (!A.isGuest()) h += `<div class="subsw" role="tablist">
         <button type="button" data-sub="chart" aria-selected="${sub === 'chart'}">📋 座位表</button>
+        ${onlineTab}
         ${canLive() ? `<button type="button" data-sub="live" aria-selected="${sub === 'live'}">🎯 現場選位${live?.started && live.idx < live.order.length ? '<span class="live-dot"></span>' : ''}</button>` : ''}
         <button type="button" data-sub="swap" aria-selected="${sub === 'swap'}">🔁 交換位置</button>
         ${whiteboardButton}
       </div>`;
       if (sub === 'swap') h += A.isTeacher() ? `<p class="muted small tip">💡 點一個座位、再點另一個座位，兩人就互換；點空位就是搬過去。</p>` : swapBanner();
-      if (sub === 'sel' && sel && sel.status !== 'idle') h += teacherBanner();
+      if (inSel()) h += A.isTeacher() ? teacherBanner() : studentBanner();
       if (canLive() && dirty()) {
         const n = Object.keys({ ...chart, ...saved }).filter(k => (chart[k] || '') !== (saved[k] || '')).length;
         h += `<div class="banner draft"><div class="bn-main">⚠ 有 ${n} 個座位變動（紅色）還沒儲存</div>
@@ -343,6 +346,7 @@
   function renderPanel() {
     const root = $('#seatPanel');
     const shared = A.isWhiteboard?.()&&sub==='live'?'':rankExplainHtml() + rankReadHtml();
+    if (sub === 'sel' && !A.isGuest()) { root.innerHTML = selPanel() + shared; return; }
     if (sub === 'swap' && !A.isTeacher()) { root.innerHTML = shared; return; }
     if (A.isStudent()) { root.innerHTML = legendHtml() + shared; return; }
     if (sub === 'chart') { root.innerHTML = chartViewPanel() + shared; return; }
@@ -960,59 +964,41 @@
   function selPanel() {
     const S = sel;
     if (!A.isTeacher()) {
-      if (!S || S.status === 'idle') return `<div class="panel"><p class="muted">目前沒有進行選位。</p></div>`;
-      return `<div class="panel">${orderHtml(false)}</div>`;
+      if (!S || S.status === 'idle') return '<div class="panel">導師尚未開放線上選位。</div>';
+      return '<div class="panel">' + orderHtml(false) + '</div>';
     }
-    let h = `<div class="panel">`;
-    if (A.isTeacher() && !A.SIM) h += '<a class="link-btn small" href="?simulate=seats" target="_blank" rel="noopener">🧪 模擬線上選位</a>';
-    if (!S || S.status === 'idle') {
-      h += `<h3>線上選位</h3>
-        <p class="small">依段考名次排順序，同學用自己的身分證字號登入後選位。學生登入網址：<br><code class="url">${esc(studentUrl())}</code>
-        <button type="button" class="link-btn" data-sa="copyUrl">複製</button></p>
-        <div class="form-row"><label>每人時間<select id="perTurn">${[30, 45, 60, 90, 120, 0].map(v => `<option value="${v}"${v === 60 ? ' selected' : ''}>${v ? v + ' 秒' : '不限時'}</option>`).join('')}</select></label>
-        <label>預選志願<select id="maxWishes">${[0, 3, 5, 8].map(v => `<option value="${v}"${v === 5 ? ' selected' : ''}>${v ? v + ' 個' : '不用'}</option>`).join('')}</select></label></div>
-        <div class="actions"><button type="button" class="btn btn--primary wide" data-sa="load">📥 讀取段考排名，準備選位</button></div>
-        <p class="muted small">排名檔：放在雲端硬碟「內掃檢查」資料夾，檔名含「排名」或「成績」的 Google 試算表（有好幾份時用最新修改的那份）。
-        需要「名次」欄，以及「科別、座號、姓名」。「身分證字號」欄可以放在排名檔或名單裡。</p>`;
-      return h + `</div>`;
+    const active = S && ['open', 'paused'].includes(S.status);
+    let h = '<div class="panel"><h3>線上選位</h3><p>同學登入後，依段考班名次輪流選一個空位。前一位選完，下一位才可以選。</p>';
+    if (!active && (!S || S.status === 'idle' || S.applied)) {
+      const exams = ['第一次', '第二次', '第三次'].map((label, i) =>
+        '<option value="' + i + '"' + (i === onlineExam ? ' selected' : '') + '>' + label + '段考</option>').join('');
+      h += '<div class="form-row"><label>排名來源<select id="onlineSeatExam">' + exams + '</select></label><button type="button" class="btn btn--primary" data-sa="load">開放線上選位</button></div>';
     }
-    const picked = Object.keys(S.picks).length;
-    h += `<div class="panel-row small muted">排名來源：${esc(S.source)}｜每人 ${S.perTurn ? S.perTurn + ' 秒' : '不限時'}｜志願 ${S.maxWishes} 個</div>`;
-    if (S.noRank?.length) h += `<div class="panel-row small warn-text">⚠ 排名檔裡找不到（排在最後）：${S.noRank.map(esc).join('、')}</div>`;
-    if (S.noId?.length) h += `<div class="panel-row small warn-text">⚠ 沒有身分證字號、無法登入（請老師代選）：${S.noId.map(esc).join('、')}</div>`;
-    if (S.status === 'ready') {
-      const wished = Object.values(S.wishes).filter(w => w.length).length;
-      h += `<div class="panel-row">現在同學可以登入預選志願（已填 ${wished} 人）。<br><span class="small muted">點座位可以設為「不開放」，或先指定給某位同學。</span></div>
-        <div class="actions"><button type="button" class="btn btn--primary wide" data-sa="open">▶ 開始選位</button>
-        <button type="button" class="btn" data-sa="load">🔄 重新讀取排名</button><button type="button" class="btn btn--danger" data-sa="reset">取消選位</button></div>`;
-    } else if (S.status === 'open' || S.status === 'paused') {
-      h += `<div class="actions">${S.status === 'open'
-        ? `<button type="button" class="btn" data-sa="pause">⏸ 暫停</button>`
-        : `<button type="button" class="btn btn--primary" data-sa="resume">▶ 繼續</button>`}
-        <button type="button" class="btn" data-sa="skip">⏭ 跳過（移到最後）</button>
-        <button type="button" class="btn btn--danger wide" data-sa="end">結束選位</button></div>
-        <p class="muted small">輪到的同學不在時可以「跳過」；也可以直接點空位，指定給目前輪到的同學。</p>`;
-    } else if (S.status === 'done') {
-      const miss = S.order.filter(k => !S.picks[k]);
-      h += `<div class="panel-row">選位結束：已選 ${picked} / ${S.order.length} 人${miss.length ? `，還沒有座位：${miss.map(esc).join('、')}（點空位可以指定）` : ''}</div>
-        <div class="actions"><button type="button" class="btn btn--primary wide" data-sa="apply">${S.applied ? '✅ 已套用，再套用一次' : '✅ 套用到座位表'}</button>
-        <button type="button" class="btn btn--danger wide" data-sa="reset">清除這次選位</button></div>`;
+    if (active) {
+      h += '<div class="actions">' +
+        (S.status === 'open' ? '<button class="btn" data-sa="pause">暫停</button>' : '<button class="btn" data-sa="resume">繼續</button>') +
+        '<button class="btn btn--danger" data-sa="end">結束選位</button></div>';
     }
-    if (A.TEST) h += `<label class="switch-row small" style="margin-top:10px"><span class="switch"><input type="checkbox" id="botsToggle"${botsOn() ? ' checked' : ''}><span></span></span>🤖 模擬其他同學自動選位（示範同學「料05鄒○軒」留給你用學生身分試用）</label>`;
-    h += orderHtml(true);
-    return h + `</div>`;
+    if (S?.status === 'done' && !S.applied) {
+      const complete = S.order.every(k => S.picks[k]);
+      h += '<div class="actions">' + (complete ? '<button class="btn btn--primary" data-sa="apply">套用到座位表</button>' : '<p>本輪提前結束，還有同學未選位。</p>') +
+        '<button class="btn btn--danger" data-sa="reset">清除本輪</button></div>';
+    }
+    if (S && S.status !== 'idle') h += '<p class="small muted">' + esc(S.source) + '</p>' + orderHtml(true);
+    return h + '</div>';
   }
 
   // 順序名單（依名次）：投影時可能會被看到，預設收起來
   function orderHtml(showRank) {
     const S = sel;
-    let h = `<details class="order-box"><summary>順序名單（${S.order.length} 人，依名次）</summary><ol class="order">`;
+    const seatsByStudent = Object.fromEntries(Object.entries(takenOf()).map(([seat,k]) => [k,seat]));
+    let h = `<details class="order-box" open><summary>順序名單（${S.order.length} 人，依名次）</summary><ol class="order">`;
     S.order.forEach((k, i) => {
-      const seat = S.picks[k], cur = S.waiting === k;
-      const w = (S.wishes[k] || []);
+      const seat = seatsByStudent[k];
+      const cur = ['open', 'paused'].includes(S.status) && (S.waiting === k || S.turnPos === i + 1);
       h += `<li class="${cur ? 'cur' : ''}${seat ? ' done' : ''}"><span class="pos">${i + 1}</span><span class="who">${esc(k)}</span>`
         + (showRank ? `<span class="rk">${S.ranks[k] ? '第' + S.ranks[k] + '名' : '無名次'}</span>` : '')
-        + `<span class="st">${seat ? `${seat}<em>${HOW[S.how[k]] || ''}</em>` : cur ? '⏳ 選位中' : w.length ? `志願 ${w.join('、')}` : ''}</span></li>`;
+        + `<span class="st">${seat ? seatName(seat) : cur ? '⏳ 選位中' : ''}</span></li>`;
     });
     return h + `</ol></details>`;
   }
@@ -1020,6 +1006,7 @@
   const studentUrl = () => location.href.replace(/[#?].*$/, '') + '#seat';
 
   $('#seatPanel').addEventListener('change', e => {
+    if (e.target.id === 'onlineSeatExam') onlineExam = Number(e.target.value);
     if (e.target.id === 'botsToggle') { store.set(K.bots, e.target.checked); toast(e.target.checked ? '同學會自動選位' : '已停止模擬'); }
   });
   $('#seatPanel').addEventListener('click', async e => {
@@ -1088,25 +1075,25 @@
       return;
     }
     const ask = {
-      load: sel && sel.status !== 'idle' ? '重新讀取排名會清除目前的選位進度（志願、已選的座位），確定嗎？' : '',
+      load: '依選定的段考班名次開放線上選位？同學會依序自行選擇空位。',
       open: '開始選位？\n開始後會依名次輪流，有預選志願的同學會立刻自動分配。',
-      end: '確定要結束選位嗎？還沒選的同學要由老師指定。',
+      end: '確定要提前結束選位嗎？尚未選完的結果無法套用到座位表。',
       reset: '確定要清除這次的選位嗎？（已套用的座位表不受影響）',
       apply: '把選位結果套用到座位表？\n原本的座位表會被取代。',
     }[act];
-    if (ask && !await A.ask(ask, { load: '重新讀取', open: '開始選位', end: '結束選位', reset: '清除', apply: '套用' }[act], act === 'reset')) return;
+    if (ask && !await A.ask(ask, { load: '開放線上選位', open: '開始選位', end: '結束選位', reset: '清除', apply: '套用' }[act], act === 'reset')) return;
     b.disabled = true;
     try {
       let r;
       if (act === 'load') {
         toast('讀取段考排名中…');
-        r = await A.api('selLoad', { seats: D.seats.map(s => s.id), perTurn: +($('#perTurn')?.value ?? sel?.perTurn ?? 60), maxWishes: +($('#maxWishes')?.value ?? sel?.maxWishes ?? 5) });
+        r = await A.api('selLoad', { seats: D.seats.map(s => s.id), exam: onlineExam });
       } else {
         r = await A.api('selCmd', { cmd: act });
       }
       applySel(r);
       if (act === 'apply' && r.seats) {
-        chart = r.seats; store.set(K.chart, chart);
+        chart = { ...r.seats }; saved = { ...chart }; store.set(K.chart, chart);
         sub = 'chart'; store.set(K.sub, sub);
         toast('✓ 已套用到座位表');
       } else if (act === 'load') toast(`✓ 已讀取「${sel.source}」，共 ${sel.order.length} 人`);
@@ -1127,7 +1114,7 @@
     if (trialOn()) return card ? cardTap(id) : zoomFace(id); // 沒有用交換位置卡：只能看，不能換
     if (A.isStudent()) return studentSeat(id);
     if (sub === 'live' && canLive()) return liveSeat(id);
-    if (inSel()) return A.isTeacher() ? teacherSelSeat(id) : showSeatInfo(id);
+    if (inSel()) return A.isTeacher() ? showSeatInfo(id) : studentSeat(id);
     if (sub === 'swap' && A.isTeacher()) return chartTap(id);
     return zoomFace(id);
   }
@@ -1161,18 +1148,18 @@
     if (!S.myPos) return toast('你不在這次的選位名單中');
     if (S.myTurn) {
       let h = A.sheetHead(`選 ${seatName(id)}？`, '選位');
-      h += `<p>確定後就不能再改了。</p><div class="actions"><button type="button" class="btn btn--primary wide big" data-act="pickOk" data-seat="${id}">✅ 確定選這個座位</button>
+      h += `<p>確定後就不能再改了。</p><div class="actions"><button type="button" class="btn btn--primary wide big" data-act="pickOk" data-seat="${id}" data-round="${S.loadedAt}">✅ 確定選這個座位</button>
         <button type="button" class="btn wide" data-act="close">再想想</button></div>`;
       A.openSheet({ kind: 'pick' }, h);
       return;
     }
-    toggleWish(id);
+    toast('請等前面的同學選完，輪到你才能選位');
   }
   A.sheetHandlers.pick = async (act, b) => {
     if (act !== 'pickOk') return;
     b.disabled = true; b.textContent = '送出中…';
     try {
-      const r = await A.api('stuPick', { seat: b.dataset.seat });
+      const r = await A.api('stuPick', { seat: b.dataset.seat, round: Number(b.dataset.round) });
       applySel(r);
       A.closeSheet();
       toast(`✅ 選好了！你的座位是 ${seatName(sel.myPick)}`);
@@ -1340,11 +1327,12 @@
   // ── 讀取雲端 ──
   function applySel(r) {
     if (!r || r.same) { if (r?.now) selSkew = r.now - Date.now(); return false; }
+    if (sel && r.sel?.v < sel.v) return false;
     const before = sel ? takenOf() : null;
     sel = r.sel;
     selSkew = (r.now || Date.now()) - Date.now();
     if (before) Object.keys(takenOf()).forEach(id => { if (!before[id]) popSeats.add(id); });
-    if (A.isStudent() && sel?.myTurn && !wasMyTurn) notifyTurn();
+    if (!A.isTeacher() && sel?.myTurn && !wasMyTurn && sub === 'sel') notifyTurn();
     wasMyTurn = !!sel?.myTurn;
     return true;
   }
@@ -1354,7 +1342,11 @@
     toast('🔔 輪到你了！請選座位');
   }
 
-  async function loadSel(force) { return false; } // 不再讀取或啟動線上選位
+  async function loadSel(force) {
+    if (A.isGuest() || sub !== 'sel') return false;
+    const r = await A.api(A.isTeacher() ? 'selState' : 'stuState', { v: force ? 0 : sel?.v || 0 });
+    return applySel(r);
+  }
   async function loadChart() {
     const r = await A.api('getSeats');
     if (r.defaults) { savedDef = r.defaults; store.set(K.def, savedDef); }
@@ -1413,11 +1405,11 @@
   function schedulePoll() {
     clearTimeout(pollTimer);
     if (!A.started() || A.currentTab() !== 'seats' || document.hidden) return;
-    const fast = selLive() && (A.isStudent() || sub === 'sel');
+    if (sub !== 'sel') return;
     pollTimer = setTimeout(async () => {
       try { if (await loadSel()) renderAll(); } catch { /* 下次再試 */ }
       schedulePoll();
-    }, fast ? (A.isStudent() ? 4000 : 3000) : 20000);
+    }, 4000);
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && A.started() && A.currentTab() === 'seats') { A.loadLeaves?.(null, true); refreshData(); } });
 
@@ -1556,7 +1548,7 @@
     let S = store.get(K.testSel, null) || { v: 0, status: 'idle' };
     const before = JSON.stringify(S);
     if (S.status && S.status !== 'idle') { SelEngine.tick(S, now); runBots(S, now); SelEngine.tick(S, now); }
-    const me = A.isStudent() ? A.me() : '';
+    const me = A.isTeacher() ? '' : A.me();
     let extra = {};
     switch (action) {
       case 'stuLogin': return { ok: true, sid: 'test', me: TEST_ME, className: '商一甲' };
@@ -1577,7 +1569,7 @@
       case 'uploadFace': return { ok: true, t: now };
       case 'setFaceFolder': throw new Error('測試模式不會連結雲端硬碟；正式使用時才會讀取資料夾裡的照片');
       case 'selState': case 'stuState': break;
-      case 'selLoad': S = demoLoad(S, p, now); break;
+      case 'selLoad': S = demoLoad(S, { ...p, perTurn: 0, maxWishes: 0 }, now); SelEngine.command(S, 'open', now); break;
       case 'selCmd':
         if (p.cmd === 'reset') S = { v: S.v, status: 'idle' };
         else if (p.cmd === 'apply') {
@@ -1596,6 +1588,6 @@
     }
     if (JSON.stringify(S) !== before) { S.v = (S.v || 0) + 1; store.set(K.testSel, S); }
     if (p.v && p.v === S.v) return { ok: true, same: true, now };
-    return { ok: true, now, sel: A.isStudent() ? SelEngine.view(S, me, now) : S, ...extra };
+    return { ok: true, now, sel: A.isTeacher() ? S : SelEngine.view(S, me, now), ...extra };
   };
 })();

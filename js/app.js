@@ -1798,6 +1798,7 @@
   function renderJobs() {
     const root = $('#jobsList');
     // 保留已掛載的地圖與事件，重新繪製清單時移回內掃區收折內容。
+    const openFolds = new Set([...root.querySelectorAll('.jobs-fold[open]')].map(d => d.dataset.fold));
     const indoorMap = $('#indoorJobsMap');
     indoorMap?.remove();
     let h = '';
@@ -1811,7 +1812,7 @@
       else if (free.length) h += `<div class="banner warn"><div class="bn-main">還沒有掃地工作：${free.length} 人</div><div class="bn-sub">${free.map(esc).join('、')}</div></div>`;
     }
     // 清單預設收起來（點地圖就能看到負責的人）
-    h += `<details class="jobs-fold"${ui.jobsOpen ? ' open' : ''} data-fold="indoor"><summary>🏫 內掃區工作分配</summary><div id="indoorJobsMapHost"></div>`;
+    h += `<details class="jobs-fold"${openFolds.has('indoor') ? ' open' : ''} data-fold="indoor"><summary>🏫 內掃區工作分配</summary><div id="indoorJobsMapHost"></div>`;
     h += `<div class="job-card sup"><div class="jt">環保股長（監督各掃區掃地工作）</div><div class="jn">${nameChips([inspectorName('I1')])}</div></div>`;
     D.jobGroups.forEach(g => {
       h += `<h3>${esc(g.label)}</h3><div class="job-grid">`;
@@ -1824,7 +1825,7 @@
     h += `</details>`;
     // 外掃區：工作分配存在這個 App 的試算表（以這裡為主）
     const O = roster?.outdoor;
-    h += `<details class="jobs-fold"${ui.outdoorOpen ? ' open' : ''} data-fold="outdoor"><summary>🌳 ${esc(D.outdoor.label)}工作分配</summary>`;
+    h += `<details class="jobs-fold"${openFolds.has('outdoor') ? ' open' : ''} data-fold="outdoor"><summary>🌳 ${esc(D.outdoor.label)}工作分配</summary>`;
     if (O) {
       h += `<p class="muted small">${canRoster() ? '<b>點名字就可以換人</b>。' : ''}存在試算表的「外掃工作分配」工作表（以這個 App 為主）。</p>`;
       h += outdoorDiagram(O);
@@ -1838,7 +1839,7 @@
     h += `</details>`;
     // 幹部名單：也預設收起來；幹部用自己的身分證字號登入，可以登記加扣分
     if (D.cadreSlots?.length) {
-      h += `<details class="jobs-fold"${ui.cadreOpen ? ' open' : ''} data-fold="cadre"><summary>🎖 幹部名單</summary>
+      h += `<details class="jobs-fold"${openFolds.has('cadre') ? ' open' : ''} data-fold="cadre"><summary>🎖 幹部名單</summary>
         <p class="muted small">幹部用自己的身分證字號登入（「班級登入」），可以對全班同學登記加扣分。</p>
         <div class="cadre-grid">`;
       if (roster?.cadres) {
@@ -1858,18 +1859,16 @@
       h += `</div>${roster?.cadres ? `<p class="muted small">名單存在試算表「${esc(roster.cadreSource || '幹部名單')}」工作表。</p>` : ''}
         ${isTeacher() ? `<div class="actions"><button type="button" class="btn btn--primary wide" id="editCadres">✏️ 修改幹部名單</button></div>` : '<p class="muted small">只有導師可以修改幹部名單。</p>'}</details>`;
     }
-    root.innerHTML = h + `<div id="jobPickRoot"></div>`;
+    root.innerHTML = h + '<div id="workPickSections"></div>';
     if (indoorMap) {
       $('#indoorJobsMapHost').append(indoorMap);
       indoorMap.hidden = false;
-      if (ui.jobsOpen) sizeMap('jobs');
+      if (openFolds.has('indoor')) sizeMap('jobs');
     }
     App.renderWorkPick?.();
     $('#editRoster')?.addEventListener('click', openRosterEditor);
     $('#editCadres')?.addEventListener('click', openCadreEditor);
     root.querySelectorAll('.jobs-fold').forEach(d => d.addEventListener('toggle', () => {
-      ui[{ cadre: 'cadreOpen', outdoor: 'outdoorOpen' }[d.dataset.fold] || 'jobsOpen'] = d.open;
-      saveUi();
       if (d.dataset.fold === 'indoor' && d.open) sizeMap('jobs');
     }));
     $('#outdoorLink')?.addEventListener('click', async e => {

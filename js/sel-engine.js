@@ -156,7 +156,7 @@ var SelEngine = (function () {
     if (!S || !S.status || S.status === 'idle') return { v: S ? S.v || 0 : 0, status: 'idle', now: now };
     var my = S.order.indexOf(k);
     return {
-      v: S.v, status: S.status, now: now, applied: !!S.applied,
+      v: S.v, loadedAt: S.loadedAt, status: S.status, now: now, applied: !!S.applied,
       total: S.order.length, turnPos: S.turn + 1, picked: Object.keys(S.picks).length,
       order: S.order.slice(), ranks: Object.assign({}, S.ranks), source: S.source || '',
       myPos: my + 1, ahead: my >= 0 ? Math.max(0, my - S.turn) : 0,
