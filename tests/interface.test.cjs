@@ -6,6 +6,25 @@ const path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'../js/',f),'utf8');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
+test('exam import uses department and seat number before OCR names and reports conflicting rows',()=>{
+  const source=read('seats.js');
+  const c=vm.createContext({A:{students:()=>['多01甲同學','多02乙同學','料01丙同學']},
+    parseKey:k=>({code:k.slice(0,3),name:k.slice(3)})});
+  vm.runInContext(source.slice(source.indexOf('  function parseExam('),source.indexOf('  async function uploadExam(')),c);
+  const parse=rows=>c.parseExam(rows,'多');
+  const header=['座號','姓名','科排名'];
+  const valid=parse([header,['１','誤辨名','2'],['02','誤辨名','1']]);
+  assert.deepEqual(Array.from(valid.list,x=>x.k),['多02乙同學','多01甲同學']);
+  assert.equal(valid.issues.length,0);
+  const invalid=parse([header,['1','誤辨名','2'],['01','誤辨名','1'],['料02','誤辨名','1'],
+    ['9','甲同學','1'],['O2','乙同學','1'],['','乙同學','1'],['2','甲同學','1']]);
+  assert.equal(invalid.issues.length,6);
+  for(const reason of ['重複','科別','找不到','格式','空白','姓名對應']) assert.ok(invalid.issues.some(s=>s.includes(reason)),reason);
+  assert.match(invalid.issues[0],/第 3 列.*第 2 列/);
+  assert.equal(parse([['姓名','科排名'],['乙同學','1']]).list[0].k,'多02乙同學');
+  assert.equal(parse([['姓名','科排名'],['多 2 誤辨名','1']]).list[0].k,'多02乙同學');
+});
+
 test('announcement controls persist hide/show preference and auto-open omits hidden posts',async()=>{
   const events={}, bodyEvents={}, buttons={}, pref=new Set(['p1']), repeat=new Set();
   let html='';
