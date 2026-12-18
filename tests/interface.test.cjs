@@ -19,8 +19,16 @@ test('exam import uses department and seat number before OCR names and reports c
   const invalid=parse([header,['1','誤辨名','2'],['01','誤辨名','1'],['料02','誤辨名','1'],
     ['9','甲同學','1'],['O2','乙同學','1'],['','乙同學','1'],['2','甲同學','1']]);
   assert.equal(invalid.issues.length,6);
+  assert.equal(invalid.list.length,0);
   for(const reason of ['重複','科別','找不到','格式','空白','姓名對應']) assert.ok(invalid.issues.some(s=>s.includes(reason)),reason);
   assert.match(invalid.issues[0],/第 3 列.*第 2 列/);
+  const partial=parse([header,['01','誤辨名','2'],['1','誤辨名','3'],['02','誤辨名','1']]);
+  assert.deepEqual(Array.from(partial.list,x=>x.k),['多02乙同學']);
+  const excluded=c.parseExam([header,['02','誤辨名','1'],['01','誤辨名','2']], '多', ['多02乙同學']);
+  assert.deepEqual(Array.from(excluded.list,x=>x.k),['多01甲同學']);
+  assert.equal(excluded.skipped.length,1);
+  assert.equal(excluded.issues.length,0);
+  assert.equal(excluded.absent.length,0);
   assert.equal(parse([['姓名','科排名'],['乙同學','1']]).list[0].k,'多02乙同學');
   assert.equal(parse([['姓名','科排名'],['多 2 誤辨名','1']]).list[0].k,'多02乙同學');
 });

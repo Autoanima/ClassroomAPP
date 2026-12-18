@@ -3797,18 +3797,20 @@ function readExamScores(sh) {
 function examRanks() {
   const sh = getSS().getSheetByName(SHEET_SCORE);
   if (!sh) return null;
+  const ignored = ignoredStudents();
   const byRank = String(sh.getRange('B8').getValue()).indexOf('排名') >= 0; // 填的是科排名（越小越好）
   const ex = readExamScores(sh);
   const list = Object.keys(ex).map(k => {
     const p = k.split('|');
     return { key: p[0] + p[1] + p[2], dept: p[0], no: p[1], name: p[2], s: ex[k].map(v => (v === '' || isNaN(Number(v)) ? null : Number(v))) };
-  });
+  }).filter(x => !ignored.has(x.key));
   // App 上傳的科排名：蓋過試算表裡同一次段考、同一科的成績
   const ups = examUploads(), upMode = {};
   ups.forEach((u, i) => Object.keys(u).forEach(d => {
     upMode[i + d] = true;
     list.forEach(x => { if (x.dept === d) x.s[i] = null; });
     Object.keys(u[d].rows).forEach(key => {
+      if (ignored.has(key)) return;
       let x = list.find(y => y.key === key);
       if (!x) { const m = key.match(/^(\D+?)(\d+)(.*)$/) || [key, d, '', key]; x = { key: key, dept: d, no: m[2], name: m[3], s: [null, null, null] }; list.push(x); }
       x.s[i] = Number(u[d].rows[key]);

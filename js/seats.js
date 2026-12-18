@@ -790,13 +790,14 @@
       <div class="subsw small-sw">${['第一次', '第二次', '第三次'].map((n, i) => `<button type="button" data-lv="upExam" data-exam="${i}" aria-selected="${upExam === i}">${n}段考</button>`).join('')}</div>
       ${DEPTS.map(([d, name]) => `<div class="ru-row"><span class="ru-name">${name}</span><span class="ru-st">${up[d] ? `✅ ${up[d].n} 人・${when(up[d].t)}${up[d].file ? `<br><span class="muted">${esc(up[d].file)}</span>` : ''}` : '<span class="muted">還沒上傳</span>'}</span>
         <label class="btn file-btn${up[d] ? '' : ' btn--primary'}">📄 ${up[d] ? '重新上傳' : '選擇檔案'}<input type="file" data-updept="${d}" accept=".xlsx,.xls,.csv,.txt,text/csv,text/plain" hidden></label></div>`).join('')}
-      <p class="muted small">檔案（Excel 或 CSV）優先依「座號」欄配對。座號有問題時會列出資料列，請修正後重新上傳。沒有座號資料時才用姓名。沒有名次欄的話，會用「總分／平均」由高到低排。
+      <p class="muted small">檔案（Excel 或 CSV）優先依「座號」欄配對。座號有問題時會列出資料列，你可以先修正，或跳過有問題的列繼續上傳。沒有座號資料時才用姓名。沒有名次欄的話，會用「總分／平均」由高到低排。
         兩科都上傳後，系統把科內名次換成百分比，加上這段期間（${periodTxt}${cut ? `，到 ${when(cut)} 為止` : ''}）的加扣分，排出最後的班名次，按下面的按鈕就能開始現場選位。</p></div>`;
   }
   // 讀一科的成績檔：找出每位同學的科內名次
-  function parseExam(rows, dept) {
+  function parseExam(rows, dept, ignored = [], students = A.students()) {
     const norm = s => String(s ?? '').normalize('NFKC').replace(/\s+/g, '');
-    const people = A.students().filter(k => k.startsWith(dept)).map(k => ({ k, ...parseKey(k) }));
+    const excluded = new Set(ignored);
+    const people = students.filter(k => k.startsWith(dept) && !excluded.has(k)).map(k => ({ k, ...parseKey(k) }));
     const hi = rows.slice(0, 12).findIndex(r => r.some(c => /^(姓名|座號|學號|科排名?|科名次|名次|排名|班排名?|總分|平均)/.test(norm(c))));
     const head = hi >= 0 ? rows[hi].map(norm) : [];
     const find = re => head.findIndex(c => re.test(c));
@@ -806,6 +807,7 @@
     const seatNumber = value => /^(?:多媒科?|資料科?|多|料)?\d{1,3}$/.test(value) ? Number(value.match(/\d+$/)[0]) : null;
     const seatDept = value => /^(?:多媒科?|多)\d*$/.test(value) ? '多' : /^(?:資料科?|料)\d*$/.test(value) ? '料' : '';
     const bySeat = new Map();
+    const ignoredSeats = new Set(ignored.filter(k => k.startsWith(dept)).map(k => seatNumber(norm(parseKey(k).code))));
     for (const p of people) {
       const number = seatNumber(norm(p.code));
       if (number > 0) bySeat.set(number, [...(bySeat.get(number) || []), p]);
@@ -814,7 +816,7 @@
     if (rankCol < 0) rankCol = find(/(名次|排名|班排)/);
     let scoreCol = rankCol < 0 ? find(/^總分/) : -1;
     if (rankCol < 0 && scoreCol < 0) scoreCol = find(/平均/);
-    const got = [], issues = [], seen = new Map();
+    const got = [], issues = [], seen = new Map(), duplicates = new Set(), skipped = [];
     rows.slice(hi + 1).forEach((r, i) => {
       const cells = r.map(norm), row = hi + i + 2;
       const first = cells.find(Boolean);
@@ -830,44 +832,67 @@
         if ([seatDept(seat), declaredDept].some(d => d && d !== dept)) return problem(`座號「${seat}」的科別與上傳科別不符`);
         if (seatCol < 0 && new Set(embedded.map(x => x[1] + x[2])).size > 1) return problem('同一列有多個不同座號');
         const matches = bySeat.get(seatNumber(seat)) || [];
+        if (!matches.length && ignoredSeats.has(seatNumber(seat))) {
+          skipped.push(`第 ${row} 列・座號 ${seat}`);
+          return;
+        }
         if (!matches.length) return problem(`座號「${seat}」在本科名單中找不到`);
         if (matches.length > 1) return problem(`座號「${seat}」在本科名單中有重複`);
         [m] = matches;
-        if (named.length === 1 && named[0] !== m) return problem(`座號「${seat}」對應 ${m.k}，但姓名對應 ${named[0].k}`);
       } else {
         if (declaredDept && declaredDept !== dept) return problem('科別與上傳科別不符');
+        if (!named.length && ignored.some(k => k.startsWith(dept) && cells.includes(norm(parseKey(k).name)))) {
+          skipped.push(`第 ${row} 列`);
+          return;
+        }
         if (named.length !== 1) return problem(named.length ? '同名同學有多位，請補上座號' : '找不到可對應的座號或姓名');
         [m] = named;
       }
-      if (seen.has(m.k)) return problem(`座號 ${m.code} 重複，已出現在第 ${seen.get(m.k)} 列`);
+      if (seen.has(m.k)) {
+        duplicates.add(m.k);
+        return problem(`座號 ${m.code} 重複，第 ${seen.get(m.k)} 列及本列都會跳過`);
+      }
       seen.set(m.k, row);
+      if (named.length === 1 && named[0] !== m) return problem(`座號「${seat}」對應 ${m.k}，但姓名對應 ${named[0].k}`);
       got.push({ k: m.k, v: parseFloat(cells[rankCol >= 0 ? rankCol : scoreCol]), i });
     });
+    const valid = got.filter(x => !duplicates.has(x.k));
     let by;
     if (rankCol >= 0) by = `「${head[rankCol]}」欄`;
     else if (scoreCol >= 0) {   // 只有分數：由高到低排，同分同名次
       by = `「${head[scoreCol]}」由高到低`;
-      const s = got.filter(x => !isNaN(x.v)).sort((a, b) => b.v - a.v);
+      const s = valid.filter(x => !isNaN(x.v)).sort((a, b) => b.v - a.v);
       s.forEach((x, j) => { x.rank = j && s[j - 1].v === x.v ? s[j - 1].rank : j + 1; });
-    } else { by = '檔案由上到下的順序'; got.forEach((x, j) => { x.rank = j + 1; }); }
-    if (rankCol >= 0) got.forEach(x => { x.rank = x.v; });
-    const list = got.filter(x => x.rank >= 1).sort((a, b) => a.rank - b.rank);
-    return { list, by, issues, absent: people.filter(p => !list.some(x => x.k === p.k)).map(p => p.k) };
+    } else { by = '檔案由上到下的順序'; valid.forEach((x, j) => { x.rank = j + 1; }); }
+    if (rankCol >= 0) valid.forEach(x => { x.rank = x.v; });
+    const list = valid.filter(x => x.rank >= 1).sort((a, b) => a.rank - b.rank);
+    return { list, by, issues, skipped, absent: people.filter(p => !list.some(x => x.k === p.k)).map(p => p.k) };
   }
   async function uploadExam(f, dept) {
     if (!A.students().length) { try { await A.loadStudents(); } catch (e) { return toast('無法讀取學生名單：' + e.message); } }
     const name = DEPTS.find(x => x[0] === dept)[1];
     let r;
-    try { toast('讀取中…'); r = parseExam(await readListFile(f), dept); } catch (err) { return toast('檔案讀取失敗：' + err.message); }
-    if (r.issues.length) {
-      const preview = r.issues.slice(0, 12).join('\n');
-      await A.ask(`${name}有 ${r.issues.length} 列需要檢查。請修正檔案後重新上傳。\n\n${preview}${r.issues.length > 12 ? '\n…其餘問題請在修正後重新檢查。' : ''}`, '知道了');
+    try {
+      toast('讀取中…');
+      const [rows, roster] = await Promise.all([
+        readListFile(f),
+        A.TEST ? Promise.resolve({ ignored: [], students: A.students() }) : A.api('classControl', { command: { act: 'ignoredStudents' } }),
+      ]);
+      r = parseExam(rows, dept, roster.ignored, roster.students);
+    } catch (err) { return toast('匯入準備失敗：' + err.message); }
+    const problems = r.issues.length ? `\n\n⚠ 發現 ${r.issues.length} 項比對問題\n${r.issues.join('\n')}` : '';
+    if (!r.list.length && problems) {
+      await A.ask(`${name}沒有可上傳的排名。請修正檔案後重新上傳。${problems}`, '知道了');
       return;
     }
     if (!r.list.length) return toast(`檔案裡找不到${name}的同學，請確認選對檔案`);
     const top = r.list.slice(0, 5).map(x => `第 ${x.rank} 名 ${x.k}`).join('\n');
     const ok = await A.ask(`${['第一次', '第二次', '第三次'][upExam]}段考・${name}\n讀到 ${r.list.length} 人（依${r.by}）\n\n${top}${r.list.length > 5 ? '\n…' : ''}`
-      + (r.absent.length ? `\n\n⚠ 未讀到有效排名（會排在最後）：${r.absent.join('、')}` : ''), '上傳');
+      + problems
+      + (r.skipped.length ? `\n\n已略過暫停參與班務的同學：${r.skipped.join('、')}` : '')
+      + (r.absent.length ? `\n\n⚠ 本次未匯入（會排在最後）：${r.absent.join('、')}` : '')
+      + (problems ? '\n\n繼續會以這次確認的資料取代本科原有排名。你也可以按取消，修正檔案後再上傳。' : ''),
+      problems ? '只上傳可確認的資料' : '上傳');
     if (!ok) return;
     try {
       const res = await A.api('examUpload', { exam: upExam, dept, rows: r.list.map(x => ({ key: x.k, rank: x.rank })), file: f.name });
