@@ -414,6 +414,16 @@ function getRoster() {
 
 function saveRoster(r, who, options) {
   return withLock(() => {
+    let defs;
+    if (r.workDefs !== undefined) {
+      if (!who?.teacher) throw new Error('只有導師可以更改各區人數');
+      defs = normalizeWorkDefinitions(r.workDefs);
+      for (const d of defs) {
+        const [area,id] = d.id.split(':');
+        const names = (area === 'out' ? r.outdoor : r)?.jobs?.[id] || [];
+        if (names.filter(Boolean).length > d.cap) throw new Error(d.name+' 的負責人數超過名額');
+      }
+    }
     const state=controlRead('WORK_PICK',{});
     skipIgnoredWorkTurns(state);
     if (state.open) {
@@ -438,6 +448,10 @@ function saveRoster(r, who, options) {
     if (rows.length) sh.getRange(2, 1, rows.length, HEAD_ROSTER.length).setValues(rows);
     controlSave('ROSTER_EXTRA_IN',r.jobs || {});
     if (r.outdoor) saveOutdoor(r.outdoor);
+    if (defs) {
+      controlSave('WORK_DEFS',defs);
+      controlAudit(who,'調整掃區人數','',JSON.stringify(defs));
+    }
     return { ok: true, roster: rosterWithOutdoor() };
   });
 }
@@ -5524,12 +5538,16 @@ function workFixedKeys() {
   const officers = students.filter(key => (roles[key] || []).some(role => /衛生|環保/.test(role)));
   return officers.length === 1 ? officers : [];
 }
+function normalizeWorkDefinitions(input) {
+  const defs=(input||[]).filter(x=>/^(in|out):J\d+$|^out:I[12]$/.test(x.id)).map(x=>({id:x.id,name:String(x.name).slice(0,90),cap:/^out:I[12]$/.test(x.id)?1:Math.max(0,Math.min(44,Math.round(Number(x.cap)||0)))}));
+    if(!defs.length || new Set(defs.map(x=>x.id)).size!==defs.length)throw new Error('工作設定不完整');
+  return defs;
+}
 function workPickConfigure(who,c) {
   if(!who.teacher)throw new Error('只有導師可以更改各區人數');
   withLock(()=>{
     const old=controlRead('WORK_PICK',{});if(old.open)throw new Error('請先停止選填再調整人數');
-    const defs=(c.defs||[]).filter(x=>/^(in|out):J\d+$|^out:I[12]$/.test(x.id)).map(x=>({id:x.id,name:String(x.name).slice(0,90),cap:/^out:I[12]$/.test(x.id)?1:Math.max(0,Math.min(44,Math.round(Number(x.cap)||0)))}));
-    if(!defs.length || new Set(defs.map(x=>x.id)).size!==defs.length)throw new Error('工作設定不完整');
+    const defs=normalizeWorkDefinitions(c.defs);
     controlSave('WORK_DEFS',defs);controlAudit(who,'調整掃區人數','',JSON.stringify(defs));
   });return workPickView(who);
 }

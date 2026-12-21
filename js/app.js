@@ -1342,7 +1342,7 @@
     if (action === 'setGuestCode') { store.set('indoor.guestcode.test', String(payload.code || '')); return { ok: true, code: String(payload.code || '') }; }
     if (action === 'saveRoster') {
       const r = payload.roster, old = demoRoster();
-      const next = { jobs: r.jobs, inspectors: r.inspectors, outdoor: r.outdoor ? { ...old.outdoor, jobs: r.outdoor.jobs, inspectors: r.outdoor.inspectors } : old.outdoor };
+      const next = { workCaps: r.workDefs ? Object.fromEntries(r.workDefs.map(d=>[d.id,d.cap])) : old.workCaps, jobs: r.jobs, inspectors: r.inspectors, outdoor: r.outdoor ? { ...old.outdoor, jobs: r.outdoor.jobs, inspectors: r.outdoor.inspectors } : old.outdoor };
       store.set(LS_DEMO_ROSTER, next);
       return { ok: true, roster: next };
     }
@@ -2440,50 +2440,47 @@
     }
     if (sheetMode?.kind === 'roster') renderRosterEditor();
   }
+  const rosterSelect = (key, val, grp = 'job') => `<select data-rs="${key}" data-grp="${grp}" data-val="${esc(val || '')}" aria-label="選擇同學"></select>`;
   function renderRosterEditor() {
     rosterClass = studentList.className || String(studentList.source).replace(/名單.*$/, '').trim();
     if (sheetMode?.kind !== 'roster') openSheet({ kind: 'roster' }, '');
-    // grp：同一組裡選過的人會從其他選單移除（幹部另外一組，因為幹部也有掃地工作）
-    const sel = (key, val, grp = 'job') => `<select data-rs="${key}" data-grp="${grp}" data-val="${esc(val || '')}" aria-label="選擇同學"></select>`;
+    const jobFields = (area, job, names, title) => {
+      const key = area + ':' + job.id;
+      const cap = roster?.workCaps?.[key] ?? job.slots;
+      const count = Math.max(cap, names.length);
+      const prefix = (area === 'out' ? 'out|' : '') + job.id;
+      return `<div class="rs-row" data-rs-job="${prefix}"><div class="rs-label">${esc(title)}</div>
+        ${isTeacher() ? `<label class="rs-cap">所需人數 <input type="number" min="0" max="44" step="1" value="${cap}" data-rs-cap="${key}" data-name="${esc(title)}"></label>` : ''}
+        <div class="rs-selects two">${Array.from({length:count},(_,i)=>rosterSelect(`${prefix}:${i}`,names[i])).join('')}</div></div>`;
+    };
     let h = rosterHead(`名單來源：${esc(studentList.source)}（${students().length} 人）`);
-    h += `<p class="muted small" style="margin:0">每選一位同學，他就會從其他選單中移除。</p>`;
+    h += `<p class="muted small" style="margin:0">選「未指派」可卸下同學。選擇已有工作的同學時，會將他移到這個欄位。</p>`;
     h += `<section class="rs-area"><h3>🏫 內掃區</h3>`;
     if(cadresFromSheet())h+=`<div class="rs-row"><div class="rs-label">環保股長</div><div>${esc(inspectorName('I1')||'尚未設定')}<small class="muted">（依幹部名單）</small></div></div>`;
     if (!cadresFromSheet() && isTeacher()) h += `<h4>檢查人員</h4>`;
     if (!cadresFromSheet() && isTeacher()) D.inspectorSlots.forEach(s => {
-      h += `<div class="rs-row"><div class="rs-label">${esc(s.label)}</div><div class="rs-selects">${sel(s.id, inspectorName(s.id))}</div></div>`;
+      h += `<div class="rs-row"><div class="rs-label">${esc(s.label)}</div><div class="rs-selects">${rosterSelect(s.id, inspectorName(s.id))}</div></div>`;
     });
     D.jobGroups.forEach(g => {
       h += `<h3>${esc(g.label)}</h3>`;
       g.jobs.forEach(id => {
         const j = jobById[id];
         const cur = roster?.jobs?.[id] || [];
-        h += `<div class="rs-row"><div class="rs-label">${esc(j.title)}</div>`;
-        if (j.fixed) h += `<div class="muted small">${esc(j.fixed.join('、'))}（固定，不用選）</div></div>`;
-        else {
-          h += `<div class="rs-selects${j.slots > 1 ? ' two' : ''}">`;
-          for (let i = 0; i < j.slots; i++) h += sel(`${id}:${i}`, cur[i]);
-          h += `</div></div>`;
-        }
+        if (j.fixed) h += `<div class="rs-row"><div class="rs-label">${esc(j.title)}</div><div class="muted small">${esc(j.fixed.join('、'))}（固定）</div></div>`;
+        else h += jobFields('in',j,cur,j.title);
       });
     });
     h += '</section>';
     const O=roster?.outdoor;
-    h+=`<section class="rs-area"><h3>🌳 外掃區</h3>`;
-    if(O){
-      h+='<h4>檢查人員</h4>';
-      D.outdoor.inspectors.forEach(slot=>{h+=`<div class="rs-row"><div class="rs-label">${esc(slot.label)}</div><div class="rs-selects">${sel('out|'+slot.id,O.inspectors?.[slot.id])}</div></div>`;});
-      h+='<h4>各掃區負責人員</h4>';
-      D.outdoor.jobs.forEach(j=>{
-        const names=O.jobs?.[j.id]||[],cap=Math.max(j.slots,names.length,Number(roster.workCaps?.['out:'+j.id])||0);
-        h+=`<div class="rs-row"><div class="rs-label">${esc(outdoorTitle(j.id))}</div><div class="rs-selects${cap>1?' two':''}">${Array.from({length:cap},(_,i)=>sel('out|'+j.id+':'+i,names[i])).join('')}</div></div>`;
-      });
-    }else h+='<p class="muted small">尚未設定外掃區工作分配。</p>';
+    h+='<section class="rs-area"><h3>🌳 外掃區</h3><h4>檢查人員</h4>';
+    D.outdoor.inspectors.forEach(slot=>{h+=`<div class="rs-row"><div class="rs-label">${esc(slot.label)}</div><div class="rs-selects">${rosterSelect('out|'+slot.id,O?.inspectors?.[slot.id])}</div></div>`;});
+    h+='<h4>各掃區負責人員</h4>';
+    D.outdoor.jobs.forEach(j=>{h+=jobFields('out',j,O?.jobs?.[j.id]||[],outdoorTitle(j.id));});
     h+='</section>';
     if (D.cadreSlots?.length && !cadresFromSheet() && isTeacher()) {
       h += `<h3>幹部（可以登入登記加扣分）</h3><div class="rs-selects two">`;
       // 同一人可以兼任（例如學藝兼節能），所以幹部選單不互相移除
-      D.cadreSlots.forEach(s => { h += `<label class="rs-cadre"><span class="rs-label">${esc(s.label)}</span>${sel(s.id, inspectorName(s.id), 'c-' + s.id)}</label>`; });
+      D.cadreSlots.forEach(s => { h += `<label class="rs-cadre"><span class="rs-label">${esc(s.label)}</span>${rosterSelect(s.id, inspectorName(s.id), 'c-' + s.id)}</label>`; });
       h += `</div>`;
     }
     h += `<div class="save-bar"><button type="button" class="btn btn--primary" data-act="rosterSave">${TEST ? '儲存（測試模式只存在這台裝置）' : '儲存到雲端'}</button></div>`;
@@ -2494,28 +2491,49 @@
     const sels = [...sheetBody.querySelectorAll('select[data-rs]')];
     sels.forEach(s => {
       const own = s.dataset.val;
-      const taken = new Set(sels.filter(x => x.dataset.grp === s.dataset.grp).map(x => x.dataset.val).filter(Boolean));
-      // 內外掃共用同組選單，未以選單呈現的固定環保股長仍不可重複選。
-      if(s.dataset.grp==='job' && !sels.some(x=>x.dataset.rs==='I1')){const fixed=inspectorName('I1');if(fixed)taken.add(fixed);}
-      let o = `<option value="">— 請選擇 —</option>`;
+      const fixed = inspectorName('I1');
+      let o = `<option value="">— 未指派 —</option>`;
       if (own && !students().includes(own)) o += `<option value="${esc(own)}" selected>${esc(own)}（不在名單中）</option>`;
       students().forEach(n => {
-        if (taken.has(n) && n !== own) return;
-        o += `<option value="${esc(n)}"${n === own ? ' selected' : ''}>${esc(n)}</option>`;
+        if (s.dataset.grp==='job' && s.dataset.rs!=='I1' && n===fixed && n!==own) return;
+        const assigned = sels.some(x=>x!==s && x.dataset.grp==='job' && x.dataset.val===n);
+        o += `<option value="${esc(n)}"${n === own ? ' selected' : ''}>${esc(n)}${s.dataset.grp==='job' && assigned ? '（移入）' : ''}</option>`;
       });
       s.innerHTML = o;
     });
   }
   changeHandlers.roster = e => {
-    const s = e.target.closest('select[data-rs]');
-    if (!s) return;
-    s.dataset.val = s.value;
+    const cap = e.target.closest('[data-rs-cap]');
+    if (cap) {
+      if (!cap.checkValidity() || cap.value==='') return;
+      const row = cap.closest('[data-rs-job]');
+      const fields = row.querySelector('.rs-selects');
+      const assigned = [...fields.children].map(x=>x.dataset.val).filter(Boolean);
+      fields.innerHTML = Array.from({length:Math.max(Number(cap.value),assigned.length)},(_,i)=>rosterSelect(row.dataset.rsJob+':'+i,assigned[i])).join('');
+    } else {
+      const s = e.target.closest('select[data-rs]');
+      if (!s) return;
+      if (s.value && s.dataset.grp==='job') {
+        sheetBody.querySelectorAll('select[data-grp="job"]').forEach(x=>{
+          if(x!==s && x.dataset.val===s.value) x.dataset.val='';
+        });
+      }
+      s.dataset.val = s.value;
+    }
     renderRosterOptions();
   };
   sheetHandlers.roster = async (act, b) => {
     if (act !== 'rosterSave') return;
-    const r = rosterPayload(roster?.outdoor ? JSON.parse(JSON.stringify(roster.outdoor)) : undefined);
-    D.jobs.forEach(j => { if (!j.fixed) { r.labels[j.id] = j.title; r.jobs[j.id] = Array(j.slots).fill(''); } });
+    const r = rosterPayload({ ...roster?.outdoor, jobs:{}, inspectors:{}, labels:{...roster?.outdoor?.labels} });
+    const caps = [...sheetBody.querySelectorAll('[data-rs-cap]')];
+    for (const cap of caps) {
+      if (cap.value==='' || !cap.reportValidity()) return;
+      const assigned = [...cap.closest('[data-rs-job]').querySelectorAll('select')].filter(s=>s.value).length;
+      if (assigned>Number(cap.value)) return toast(`${cap.dataset.name}目前有 ${assigned} 人，請先移除或調走超出名額的同學`);
+    }
+    if (caps.length) r.workDefs = caps.map(x=>({id:x.dataset.rsCap,name:x.dataset.name,cap:Number(x.value)}));
+    D.jobs.forEach(j => { if (!j.fixed) { r.labels[j.id] = j.title; r.jobs[j.id] = []; } });
+    D.outdoor.jobs.forEach(j=>{r.outdoor.labels[j.id]=outdoorTitle(j.id);r.outdoor.jobs[j.id]=[];});
     r.labels.CLASS = '班級';
     r.jobs.CLASS = [rosterClass || className()];
     const sels = [...sheetBody.querySelectorAll('select[data-rs]')];
