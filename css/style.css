@@ -477,6 +477,19 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
 .rs-label { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
 .rs-selects { display: grid; gap: 6px; }
 .rs-selects.two { grid-template-columns: 1fr 1fr; }
+.rs-selects select[data-rs][data-grp="job"][data-val=""] {
+  background-color: #fff1c2;
+  border-color: #be7817;
+  color: #542f06;
+  font-weight: 700;
+}
+@supports (color: light-dark(white, black)) {
+  .rs-selects select[data-rs][data-grp="job"][data-val=""] {
+    background-color: light-dark(#fff1c2, #483313);
+    border-color: light-dark(#be7817, #efb048);
+    color: light-dark(#542f06, #ffe2a0);
+  }
+}
 .save-bar { position: sticky; bottom: 0; background: var(--surface); padding: 10px 0 4px; margin-top: 8px; border-top: 1px solid var(--line); }
 .save-bar .btn { width: 100%; }
 .btn--line { background: #06c755; border-color: #06c755; color: #fff; font-size: 17px; }
