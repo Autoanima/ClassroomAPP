@@ -52,6 +52,15 @@
       <div class="lc-exact">🪙 請繳交<b>剛好的金額</b>給總務，不要讓總務還要想辦法準備零錢找你，大家要貼心減輕幹部工作量。</div>
     </div>`;
   }
+  function recipientHtml() {
+    if(!canChoose())return '';
+    const mine=A.isTeacher()?(A.D.teacherLabel||'導師'):A.me();
+    return `<section class="panel lunch-recipient"><h3>🍱 請假時的便當轉送</h3>
+      <p>當天有訂便當、且第 4 節請假，午餐就會轉送給別人。</p>
+      <p class="muted small">上午 10:00～下午 1:00，座位區會顯示轉送訊息。未指定同學，或指定的人第 4 節也請假時，便當開放給班上需要的人。</p>
+      <label class="lv-f"><span>我的便當優先給誰？</span><select id="lunchRecipient"><option value="">班上需要的人</option>${A.students().filter(k=>k!==mine).map(k=>`<option value="${esc(k)}"${L.recipient===k?' selected':''}>${esc(nm(k))}</option>`).join('')}</select></label>
+      <button type="button" class="btn" data-l="recipient">儲存優先對象</button></section>`;
+  }
   // ── 彈性調整（導師、總務、班長、副班長）：提前結束登記、訂幾天（超過 5 天＝連下下週一起訂）──
   const CUT_NAME = ['週五', '週四', '週三', '週二', '週一'];
   function nthDay(ymd, n) {   // 從 ymd 開始第 n 個上課日
@@ -147,7 +156,7 @@
     const yes = L.rows.filter(r => r.choice === '要'), no = L.rows.filter(r => r.choice === '不要'), none = L.rows.filter(r => !r.choice);
     const mine = L.rows.find(r => r.key === L.me);
     // 一張卡片：標題＋狀態、時間軸、我的狀態＋要訂／不訂
-    let h = timeline(mine) + adjHtml();
+    let h = timeline(mine) + recipientHtml() + adjHtml();
     const myOwe = !L.canChange && L.change?.bal?.[L.me];
     if (myOwe) h += `<div class="panel chg-mine">💸 總務還欠你 <b>${myOwe} 元</b>零錢，之後會還你。</div>`;
     if (L.first) h += `<p class="muted small center">週四 ${esc(L.first.time)} 第一次統計：要 ${L.first.yes} 人・不要 ${L.first.no} 人・未登記 ${L.first.none} 人</p>`;
@@ -170,6 +179,12 @@
     const b = e.target.closest('[data-l]');
     if (!b || b.disabled) return;
     const act = b.dataset.l;
+    if (act === 'recipient') {
+      b.disabled=true;
+      try { L=await A.api('setLunchRecipient',{key:$('#lunchRecipient').value}); toast('已儲存便當轉送對象'); A.loadLeaves?.(null,true); }
+      catch(error){toast(error.message);}
+      render();return;
+    }
     if (act === 'chg') return openChange(b.dataset.k);
     if (act === 'chgPick') { const k = $('#chgWho').value; return k ? openChange(k) : toast('請先選一位同學'); }
     if (act === 'copy') { toast(await A.copyText(L.report) ? '✓ 已複製，貼到 LINE 群組就可以了' : '複製失敗'); return; }
@@ -200,7 +215,7 @@
   // ── 測試模式：存在這台裝置；時間規則和正式版一樣 ──
   const prevTest = A.testSeatApi;
   A.testSeatApi = async (action, p = {}) => {
-    if (!['getLunch', 'setLunch', 'setLunchPaid', 'setLunchAdj', 'lunchChange'].includes(action)) return prevTest ? prevTest(action, p) : null;
+    if (!['setLunchRecipient', 'getLunch', 'setLunch', 'setLunchPaid', 'setLunchAdj', 'lunchChange'].includes(action)) return prevTest ? prevTest(action, p) : null;
     const KEY = 'indoor.lunch.v1.test';
     const now = new Date(), dow = now.getDay() || 7, hm = now.getHours() * 100 + now.getMinutes();
     const mon = new Date(now); mon.setDate(now.getDate() - (dow - 1));
@@ -219,6 +234,8 @@
     const T = A.D.teacherLabel || '導師', me = A.isTeacher() ? T : A.me();
     if (action === 'setLunch') { if (locked) throw new Error('本週登記已經在週五中午 12 點截止了，下週一再開放'); rows[me] = { choice: p.choice, time: A.fmtTime(now), paid: rows[me]?.paid || false }; }
     if (action === 'setLunchPaid') { if (!rows[p.key] && p.key === T) rows[T] = { choice: '要', time: '', paid: false }; if (!rows[p.key] || rows[p.key].choice !== '要') throw new Error('這位同學沒有訂便當'); rows[p.key].paid = p.paid; }
+    const recipientKey='indoor.lunchrecipient.test.'+me;
+    if(action==='setLunchRecipient')store.set(recipientKey,p.key||'');
     const CK = 'indoor.lunchchg.v1.test', chg = store.get(CK, []);
     const balOf = () => { const b = {}; chg.forEach(x => { b[x.key] = (b[x.key] || 0) + (x.kind === '還' ? -x.amt : x.amt); }); Object.keys(b).forEach(k => { if (b[k] <= 0) delete b[k]; }); return b; };
     const canChange = A.isTeacher() || A.jobsOf(me || '').roles.some(r => /^總務/.test(r));
@@ -237,7 +254,7 @@
     const yes = students.filter(k => eff(k)?.choice === '要');
     const report = [`🍱 商一甲 便當登記（${meal}）`, `✅ 要訂 ${yes.length} 人${yes.length ? '：\n' + yes.join('、') : ''}`, `❌ 不訂 ${students.filter(k => eff(k)?.choice === '不要').length} 人`, `⚠️ 未登記 ${students.filter(k => !eff(k)).length} 人`].join('\n');
     const canAdj = A.isTeacher() || A.jobsOf(me || '').roles.some(r => /^(總務|副?班長$)/.test(r));
-    return { ok: true, week, meal, locked, first: null, early, cut, cutText: `${['', '週一', '週二', '週三', '週四', '週五'][cut]} 12:00`, days, defDays, overlap, skip: !days, start: A.fmtDate(st), adjBy: adj.by || '', adjTime: adj.time || '', canAdj, maxDays: 10, rows: students.map(k => ({ key: k, choice: eff(k)?.choice || '', paid: !!eff(k)?.paid, time: eff(k)?.time || '', auto: !!eff(k)?.auto })), me, canPay: !A.isTeacher() && A.jobsOf(me || '').roles.some(r => /^總務/.test(r)), report,
+    return { ok: true, recipient:store.get(recipientKey,''), week, meal, locked, first: null, early, cut, cutText: `${['', '週一', '週二', '週三', '週四', '週五'][cut]} 12:00`, days, defDays, overlap, skip: !days, start: A.fmtDate(st), adjBy: adj.by || '', adjTime: adj.time || '', canAdj, maxDays: 10, rows: students.map(k => ({ key: k, choice: eff(k)?.choice || '', paid: !!eff(k)?.paid, time: eff(k)?.time || '', auto: !!eff(k)?.auto })), me, canPay: !A.isTeacher() && A.jobsOf(me || '').roles.some(r => /^總務/.test(r)), report,
       canChange, change: canChange ? { bal: balOf(), log: chg.slice(-30).reverse() } : { bal: balOf()[me] ? { [me]: balOf()[me] } : {}, log: [] } };
   };
 })();

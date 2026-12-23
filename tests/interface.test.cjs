@@ -41,7 +41,7 @@ test('announcement controls persist hide/show preference and auto-open omits hid
     esc,toast(){},store:{get:(k,f)=>f,set(){}},
     D:{teacherLabel:'導師'},me:()=> 'student',isTeacher:()=>false,isStaff:()=>false,isGuest:()=>false,
     started:()=>true,fmtDate:()=> '2026/10/23',sheetHead:()=>'',sheetHandlers:{},sheetMode:()=>null,
-    sheetBody:{addEventListener:(ev,fn)=>bodyEvents[ev]=fn},
+    sheetBody:{querySelectorAll:()=>[],addEventListener:(ev,fn)=>bodyEvents[ev]=fn},
     openSheet:(mode,s)=>{html=s;},on:(ev,fn)=>events[ev]=fn,
     api:async(action,p)=>{
       if(action==='getBoard')return {posts:[{id:'p1',t:Date.now()-2*864e5,date:'2026/10/23',time:'2026/10/23 12:00',text:'隱藏公告',by:'導師'},{id:'p2',t:Date.now(),date:'2026/10/23',time:'2026/10/23 13:00',text:'持續公告',by:'導師'}]};
@@ -49,7 +49,7 @@ test('announcement controls persist hide/show preference and auto-open omits hid
       return {hidden:[...pref],repeat:[...repeat]};
     },
   };
-  vm.runInNewContext(read('board.js'),{window:{App:A},document:{addEventListener(){}},sessionStorage:{getItem:()=>null,setItem(){}},setTimeout(){},console});
+  vm.runInNewContext(read('board.js'),{IntersectionObserver:class {observe(){}disconnect(){}},window:{App:A},document:{addEventListener(){}},sessionStorage:{getItem:()=>null,setItem(){}},setTimeout(){},console});
   await events.start();
   assert.ok(html.includes('持續公告'));assert.ok(!html.includes('隱藏公告'));
   await buttons['#boardBtn'].click();
@@ -239,6 +239,8 @@ test('cleaning leave is separate from the seat daily leave map and refreshes on 
 test('leave calendar and period totals skip Saturday and Sunday',()=>{
  const s=read('leave.js'),c=vm.createContext({Date,A:{fmtDate:d=>`${d.getFullYear()}/${String(d.getMonth()+1).padStart(2,'0')}/${String(d.getDate()).padStart(2,'0')}`}});
  vm.runInContext(s.slice(s.indexOf('  const schoolDay ='),s.indexOf('  const isT ='))+s.slice(s.indexOf('  function periods(x) {'),s.indexOf('  A.refreshLeave'))+s.slice(s.indexOf('  function dayRange(x, d) {'),s.indexOf('  // 第 1～7 節橫向'))+';globalThis.schoolDay=schoolDay;',c);
+ const app=read('app.js');
+ vm.runInContext(app.slice(app.indexOf('  function leavePeriodsOn('),app.indexOf('  // ── 今天請假的同學'))+';A.leavePeriodsOn=leavePeriodsOn;',c);
  const row={from:'2026/11/27',to:'2026/11/30',fromP:5,toP:2};
  assert.equal(c.periods(row),5);assert.equal(c.dayRange(row,'2026/11/28'),null);assert.equal(c.dayRange(row,'2026/11/29'),null);
  assert.equal(c.periods({from:'2026/11/28',to:'2026/11/29',fromP:1,toP:7}),0);

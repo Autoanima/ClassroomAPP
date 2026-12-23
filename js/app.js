@@ -256,8 +256,29 @@
     return changed;
   }
 
+  function leavePeriodsOn(x, day) {
+    if (day < x.from || day > x.to || !schoolDayForLeave(day)) return [];
+    if (x.from===x.to && Array.isArray(x.periods)) return x.periods;
+    const first=day===x.from?Number(x.fromP):0, last=day===x.to?Number(x.toP):7;
+    return Array.from({length:Math.max(0,last-first+1)},(_,i)=>first+i);
+  }
+  function schoolDayForLeave(day) {
+    const weekday=new Date(day.replace(/\//g,'-')+'T12:00').getDay();
+    return weekday>0 && weekday<6;
+  }
+  function leavePeriodText(periods) {
+    const groups=[];
+    [...new Set(periods)].sort((a,b)=>a-b).forEach(p=>{
+      const tail=groups[groups.length-1];
+      if(tail && p===tail[1]+1)tail[1]=p; else groups.push([p,p]);
+    });
+    const name=p=>p===0?'早自習':`第${p}節`;
+    return groups.map(([a,b])=>name(a)+(a===b?'':'～'+name(b))).join('、');
+  }
+
   // ── 今天請假的同學：檢查視窗裡變灰色、不能登記 ──
   let leaveMap = {}, cleaningLeaveMap = {}, leaveDay = '', leaveAt = 0, leaveError = '', leaveLoading = null;
+  let lunchDonations = [];
   // 座位表可能保留舊姓名或只存座號；以科別＋座號核對同一位同學。
   const leaveCode = k => {
     const m = String(k || '').normalize('NFKC').replace(/\s+/g, '').match(/^(\D+?)(\d+)/);
@@ -272,7 +293,7 @@
   };
   const onLeave = o => lookupLeave(o, leaveMap);
   const onCleaningLeave = o => lookupLeave(o, cleaningLeaveMap);
-  const leaveState = () => ({ date: leaveDay, leaves: leaveDay === fmtDate(new Date()) ? leaveMap : {}, loading: !!leaveLoading, error: leaveError });
+  const leaveState = () => ({ date: leaveDay, leaves: leaveDay === fmtDate(new Date()) ? leaveMap : {}, donations: leaveDay === fmtDate(new Date()) ? lunchDonations : [], loading: !!leaveLoading, error: leaveError });
   async function loadLeaves(after, force = false) {
     if (!settings.gasUrl && !TEST) return;
     if (leaveLoading) return leaveLoading.then(() => after?.());
@@ -283,7 +304,7 @@
       try {
         const r = await api('cleanLeaves', { date: day });
         if (!r.leaves || typeof r.leaves !== 'object' || Array.isArray(r.leaves)) throw new Error('請假資料格式不正確，請確認後端部署已更新');
-        leaveMap = r.leaves; cleaningLeaveMap = r.cleaningLeaves && typeof r.cleaningLeaves === 'object' && !Array.isArray(r.cleaningLeaves) ? r.cleaningLeaves : {}; leaveDay = day; leaveAt = Date.now();
+        lunchDonations = r.donations || []; leaveMap = r.leaves; cleaningLeaveMap = r.cleaningLeaves && typeof r.cleaningLeaves === 'object' && !Array.isArray(r.cleaningLeaves) ? r.cleaningLeaves : {}; leaveDay = day; leaveAt = Date.now();
       } catch (err) { leaveError = err.message || '無法讀取今日請假'; }
     })();
     App.emit('leaves');
@@ -1353,9 +1374,10 @@
       if (wd === 0 || wd === 6) return {ok:true,date:payload.date,leaves:{},cleaningLeaves:{}};
       const d = payload.date, P = p => (+p === 0 ? '早自習' : `第${p}節`), leaves = {}, cleaningLeaves = {};
       store.get('indoor.leave.v1.test', []).filter(x => x.status !== '已取消' && x.from <= d && x.to >= d).forEach(x => {
-        const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? P(x.fromP) : `${x.from === d ? P(x.fromP) : '早上'}～${x.to === d ? P(x.toP) : '放學'}`;
+        const periods=leavePeriodsOn(x,d), when=leavePeriodText(periods);
+        if(!periods.length)return;
         (leaves[x.key] ||= []).push(`${x.type} ${when}`);
-        if ((x.from === d ? Number(x.fromP) : 0) <= 6 && (x.to === d ? Number(x.toP) : 7) >= 6) (cleaningLeaves[x.key] ||= []).push(`${x.type} ${when}`);
+        if (periods.includes(6)) (cleaningLeaves[x.key] ||= []).push(`${x.type} ${when}`);
       });
       return { ok: true, date: d, leaves, cleaningLeaves, cleaningWindow: '14:00～15:00' };
     }
@@ -2038,7 +2060,7 @@
       const fx = E ? t.x + t.w : t.x;
       s += arrow(fx, t.y + t.h / 2, ...labelTip(t.it, fx, itemY));
     });
-    s += `</g><text x="285" y="22" class="od-dir" text-anchor="middle">▲ ${reversed ? '朝向警衛室' : '朝向國中部'}</text><text x="285" y="1222" class="od-dir" text-anchor="middle">▼ ${reversed ? '朝向國中部' : '朝向警衛室'}</text></svg>`;
+    s += `</g><text x="285" y="22" class="od-dir od-dir-flip" data-outdoor-flip role="button" tabindex="0" aria-label="顛倒外掃區地圖" text-anchor="middle">▲ ${reversed ? '朝向警衛室' : '朝向國中部'}</text><text x="285" y="1222" class="od-dir od-dir-flip" data-outdoor-flip role="button" tabindex="0" aria-label="顛倒外掃區地圖" text-anchor="middle">▼ ${reversed ? '朝向國中部' : '朝向警衛室'}</text></svg>`;
     const edit = !check && canRoster();
     const nameBtn = (key, name, sub) => `<button type="button" class="od-nm${name ? '' : ' empty'}${name && name === settings.me ? ' me' : ''}"${edit ? ` data-od="${key}"` : ' tabindex="-1"'}><b>${name && onCleaningLeave(name) ? `<span class="od-leave-pause" title="${esc(name + '：' + onCleaningLeave(name).join('、'))}">⏸︎</span>` : esc(name || '未設定')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</button>`;
     const box = ([x, y, w, h]) => {
@@ -2081,6 +2103,12 @@
     if (!button || !roster?.outdoor) return;
     flipOutdoorMaps();
     document.querySelector('[data-outdoor-flip]')?.focus({ preventScroll: true });
+  });
+  document.addEventListener('keydown', e => {
+    if ((e.key==='Enter' || e.key===' ') && e.target.matches('[data-outdoor-flip]')) {
+      e.preventDefault();
+      flipOutdoorMaps();
+    }
   });
   function flipOutdoorMaps() {
     if (!roster?.outdoor) return;
@@ -2773,7 +2801,7 @@
     async reloadWorkRoster() { const r = await api('getRoster'); applyRoster(r.roster); renderMap('clean'); if (ui.tab === 'jobs') renderJobs(); },
     isWhiteboard: () => !!ui.whiteboard,
     setWhiteboard(on) { ui.whiteboard = !!on; document.body.classList.toggle('whiteboard-mode', !!on); requestAnimationFrame(() => sizeMap('seats')); },
-    canPoints, onLeave, leaveState, loadLeaves, isStudent, isStaff, isTeacher, isGuest, isChecker, jobsOf, roster: () => roster, me: () => settings.me, userName: () => settings.inspector,
+    leavePeriodsOn, leavePeriodText, canPoints, onLeave, leaveState, loadLeaves, isStudent, isStaff, isTeacher, isGuest, isChecker, jobsOf, roster: () => roster, me: () => settings.me, userName: () => settings.inspector,
     students, loadStudents, studentList: () => studentList, className: () => className() || studentList?.className || '',
     DEMO_STUDENTS,
     mountMap, renderMap, sizeMap, maps, flipOn,

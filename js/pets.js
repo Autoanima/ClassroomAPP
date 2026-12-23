@@ -922,6 +922,25 @@
       <div class="pa-sum ${now === total ? 'ok' : 'bad'}">加起來 ${now}／${total} 🍚${now < total ? `（還有 ${total - now} 🍚 沒分配）` : ''}</div>
       <div class="actions"><button type="button" class="btn btn--primary wide" data-pa="save"${now === total ? '' : ' disabled'}>儲存分配</button></div></div>`;
   }
+  A.openMagicPetCan = async () => {
+    await load();
+    const owner=A.isTeacher()?(A.D.teacherLabel||'導師'):A.me();
+    const live=(P?.pets||[]).filter(x=>x.owner===owner && ['待孵','蛋','寵物'].includes(x.status));
+    const total=live.reduce((sum,x)=>sum+capOf(x),0), pets=live.filter(x=>x.status==='寵物');
+    if(!pets.length)return toast('目前沒有可以使用神奇罐罐的寵物');
+    A.openSheet({kind:'magicPetCan'}, A.sheetHead('✨🥫 神奇罐罐','每罐 5 點，購買後立即使用')+
+      `<p>選定寵物的生命值上限 +1，現有生命值保持不變。</p><p>你的蛋與寵物目前合計上限 <b>${total}/10</b>。</p>`+
+      pets.map(x=>`<div class="magic-pet-row"><div><b>${esc(petName(x))}</b><span>生命值 ${x.hp}/${capOf(x)}</span></div><button type="button" class="btn btn--primary" data-act="magicCanUse" data-id="${esc(x.id)}"${total>=10?' disabled':''}>${total>=10?'已達主人總上限':'5 點・上限 +1'}</button></div>`).join(''));
+  };
+  A.sheetHandlers.magicPetCan=async(act,b)=>{
+    if(act!=='magicCanUse')return;
+    const pet=P.pets.find(x=>x.id===b.dataset.id);
+    if(!pet || !await A.ask(`花 5 點購買神奇罐罐，用於「${petName(pet)}」？生命值上限 ${capOf(pet)} → ${capOf(pet)+1}，現有生命值 ${pet.hp} 保持不變。`,'購買並使用'))return;
+    b.disabled=true;
+    try{P=await A.api('magicPetCan',{id:pet.id});allot=null;A.closeSheet();render();paintMap(true);A.refreshShop?.();toast('生命值上限已增加 1');}
+    catch(error){b.disabled=false;toast(error.message);}
+  };
+
   // 商店：買罐罐 → 選一隻寵物餵
   A.openPetFeeder = async () => {
     if (!P) await load();
@@ -1052,7 +1071,7 @@
       store.set(SK, [...sp, { id: Math.random().toString(36).slice(2, 10), who, points: A.isTeacher() ? 0 : 10, use: '寵物交通工具', target: p.kind, note: '', time: '', t: Date.now() }]);
       return prevTest('shopState');
     }
-    if (!['useIncubator', 'getPets', 'feedPet', 'petLook', 'petImage', 'petAllot', 'petDelete', 'petIncubate', 'petRide', 'rideLook', 'rideImage', 'rideRemove'].includes(action)) return prevTest ? prevTest(action, p) : null;
+    if (!['magicPetCan', 'useIncubator', 'getPets', 'feedPet', 'petLook', 'petImage', 'petAllot', 'petDelete', 'petIncubate', 'petRide', 'rideLook', 'rideImage', 'rideRemove'].includes(action)) return prevTest ? prevTest(action, p) : null;
     const BK = 'indoor.boxBonus.v1.test', bonuses = store.get(BK, []);
     const claimMe = A.isTeacher() ? A.D.teacherLabel : A.me();
     bonuses.filter(x => x.key === claimMe && !x.egg).forEach(x => {
@@ -1094,6 +1113,18 @@
     }
     store.set(GK, goneAll);
     tFix(all);
+    if(action==='magicPetCan'){
+      const pet=all.find(x=>x.id===p.id && x.owner===me && x.status==='寵物');
+      if(!pet)throw new Error('請選擇自己的寵物');
+      const total=all.filter(x=>x.owner===me && ['待孵','蛋','寵物'].includes(x.status)).reduce((sum,x)=>sum+x.cap,0);
+      if(total>=10)throw new Error('你的蛋與寵物上限合計已達 10');
+      const spent=store.get('indoor.shopspend.v1.test',[]);
+      const balance=(await A.api('shopState')).coins;
+      if(!A.isTeacher() && balance<5)throw new Error('點數不足');
+      pet.cap++;
+      spent.push({id:'magic'+now,who:me,points:A.isTeacher()?0:5,use:'神奇罐罐',target:pet.id,time:A.fmtTime(new Date()),t:now});
+      store.set('indoor.shopspend.v1.test',spent);
+    }
     if (action === 'feedPet') { const x = all.find(y => y.id === p.id); if (!x || x.status !== '寵物') throw new Error('這隻寵物現在不能餵'); if (x.hp >= x.cap) throw new Error(`牠已經吃飽了（牠的上限是 ${x.cap} 🍚）`); x.hp++; x.fed = `${me} ${A.fmtTime(new Date())}`; (x.feedLog ||= []).push({ who: me, t: now }); }
     if (action === 'petLook') { const x = all.find(y => y.id === p.id); if (p.name != null) x.name = String(p.name).slice(0, 12); if (p.data) { x.imgId = 'i' + now.toString(36); store.set('indoor.petimgdata.test', { ...store.get('indoor.petimgdata.test', {}), [x.imgId]: p.data }); } }
     if (action === 'petAllot') {

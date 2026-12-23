@@ -26,7 +26,7 @@
     try { L = await A.api('getLeave'); lAt = Date.now(); } catch (e) { if (!quiet) toast('請假資料讀取失敗：' + e.message); }
     if (!quiet || A.currentTab() === 'leave') render();
   }
-  const when = x => `${x.from.slice(5)} ${pName(x.fromP)}${x.from === x.to ? (x.fromP === x.toP ? '' : `～${pName(x.toP)}`) : ` ～ ${x.to.slice(5)} ${pName(x.toP)}`}`;
+  const when = x => x.from===x.to && x.periods ? `${x.from.slice(5)} ${A.leavePeriodText(x.periods)}` : `${x.from.slice(5)} ${pName(x.fromP)}${x.from === x.to ? (x.fromP === x.toP ? '' : `～${pName(x.toP)}`) : ` ～ ${x.to.slice(5)} ${pName(x.toP)}`}`;
   // 節數：每天第 1～7 節（早自習不算），跨天的中間每天 7 節
   function periods(x) {
     const d0 = new Date(x.from.replace(/\//g, '-') + 'T12:00'), d1 = new Date(x.to.replace(/\//g, '-') + 'T12:00');
@@ -34,8 +34,7 @@
     let total = 0;
     for (const d = new Date(d0); d <= d1; d.setDate(d.getDate() + 1)) {
       if (d.getDay() === 0 || d.getDay() === 6) continue;
-      const date = A.fmtDate(d), a = date === x.from ? x.fromP : 1, b = date === x.to ? x.toP : 7;
-      total += Math.max(0, Math.min(b,7) - Math.max(a,1) + 1);
+      total += A.leavePeriodsOn(x,A.fmtDate(d)).filter(p=>p>0).length;
     }
     return total;
   }
@@ -99,6 +98,7 @@
       ${who}
       ${isT() ? `<label class="lv-parent-contact"><input type="checkbox" id="${pre}ParentContact"> <span>家長已聯繫</span></label>` : ''}
       <p class="muted small lv-date-note">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p>
+      ${periodPicker(pre)}
       <div class="lv-grid">
         <label class="lv-f"><span>開始日期</span><input type="date" id="${pre}From" value="${day}"></label>
         <label class="lv-f"><span>開始節次</span><select id="${pre}FromP">${pOpt(1)}</select></label>
@@ -108,6 +108,31 @@
       <label class="lv-f"><span>說明（可不填）</span><input type="text" id="${pre}Note" maxlength="200" placeholder="例如：看醫生、家裡有事"></label>
       <p class="muted small">假卡流程：家長簽名 → 導師簽名 → 教官室（特殊情形再送學務處、校長室）。全部簽完後，按「📷 學生上傳假卡」。<br><b>公假</b>：填寫公差單 → 導師簽名 → 教官簽名，完成後由導師確認；公差單照片可以選擇上傳（選填）。</p>
       <div class="actions"><button type="button" class="btn btn--primary wide" data-lv="add" data-pre="${pre}">送出請假登記</button></div>`;
+  }
+  function periodPicker(pre, selected=null) {
+    return `<fieldset class="lv-period-picker" data-period-picker="${pre}"><legend>選擇方式</legend>
+      <label><input type="radio" name="${pre}PeriodMode" value="range"${selected?'':' checked'}> 起訖節次</label>
+      <label><input type="radio" name="${pre}PeriodMode" value="pick"${selected?' checked':''}> 點選節次</label>
+      <div class="lv-period-buttons"${selected?'':' hidden'}>${PERIODS.map(p=>`<label><input type="checkbox" data-period="${pre}" value="${p}"${selected?.includes(p)?' checked':''}><span>${pName(p)}</span></label>`).join('')}</div>
+      <small class="muted">點選可一次登記不連續的節次，限同一天。</small></fieldset>`;
+  }
+  function syncPeriodPicker(pre) {
+    const picker=document.querySelector(`[data-period-picker="${pre}"]`);
+    if(!picker)return;
+    const pick=picker.querySelector('input[type="radio"]:checked').value==='pick';
+    picker.querySelector('.lv-period-buttons').hidden=!pick;
+    ['FromP','ToP'].forEach(id=>{ const el=$(`#${pre}${id}`); el.disabled=pick; el.closest('label').hidden=pick; });
+    const from=$(`#${pre}From`), to=$(`#${pre}To`);
+    to.disabled=pick;
+    if(pick)to.value=from.value;
+  }
+  function applyPeriodSelection(row,pre) {
+    const picker=document.querySelector(`[data-period-picker="${pre}"]`);
+    if(picker?.querySelector('input[type="radio"]:checked')?.value!=='pick')return true;
+    row.periods=[...picker.querySelectorAll('[data-period]:checked')].map(x=>Number(x.value)).sort((a,b)=>a-b);
+    if(!row.periods.length){toast('請點選請假節次');return false;}
+    row.to=row.from;row.fromP=row.periods[0];row.toP=row.periods[row.periods.length-1];
+    return true;
   }
   // 頁面上的登記表：導師的「幫同學登記請假」放在日曆下面、預設收起來（備用；平常用日曆的 ＋）
   function formHtml() {
@@ -171,7 +196,7 @@
     const out = [], at = {};
     list.forEach(x => {
       if (!isGong(x)) return out.push([x]);
-      const k = `${x.from}|${x.fromP}|${x.to}|${x.toP}`;
+      const k = `${x.from}|${x.fromP}|${x.to}|${x.toP}|${JSON.stringify(x.periods)}`;
       if (at[k] != null) out[at[k]].push(x); else { at[k] = out.length; out.push([x]); }
     });
     out.forEach(g => g.sort((a, b) => byKey(a.key, b.key)));
@@ -244,9 +269,22 @@
     store.set('indoor.leave.warned', [...seen, x.id].slice(-50));
     await warn(prev, `${esc(x.by === (A.D.teacherLabel || '導師') ? '導師' : nm(x.by))} 幫你登記了請假：${esc(x.type)} ${esc(when(x))}。`, '我知道了');
   });
+  function sameDayItems(list,teacher=false,ro=false) {
+    const groups=new Map();
+    list.forEach(x=>{
+      const key=x.from===x.to ? x.key+'|'+x.from : x.id;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(x);
+    });
+    return [...groups.values()].map(rows=>{
+      if(rows.length===1)return itemHtml(rows[0],teacher,ro);
+      const first=rows[0], periods=[...new Set(rows.flatMap(x=>A.leavePeriodsOn(x,x.from)))];
+      return `<details class="lv-same-day"><summary><b>${esc(nm(first.key))}・${esc(first.from.slice(5))}</b><span>${esc(A.leavePeriodText(periods))}</span></summary>${rows.map(x=>itemHtml(x,teacher,ro)).join('')}</details>`;
+    }).join('');
+  }
   function mineHtml() {
     const rows = L.rows.filter(x => !x.other && (!L.me || x.key === L.me));
-    return `<div class="panel"><h3>我的請假</h3>${rows.length ? rows.map(x => itemHtml(x, false)).join('') : '<p class="muted small">還沒有請假紀錄。</p>'}</div>`;
+    return `<div class="panel"><h3>我的請假</h3>${rows.length ? sameDayItems(rows) : '<p class="muted small">還沒有請假紀錄。</p>'}</div>`;
   }
 
   // ── 月曆：這個月每一天誰請了什麼假（點名字看那天是第幾節到第幾節）──
@@ -255,19 +293,32 @@
   // 某一筆請假在某一天請的節次
   function dayRange(x, d) {
     if (!schoolDay(d) || d < x.from || d > x.to) return null;
-    const a = d === x.from ? x.fromP : 1, b = d === x.to ? x.toP : 7;
-    return { a, b, all: a <= 1 && b >= 7 };
+    const periods=A.leavePeriodsOn(x,d);
+    if(!periods.length)return null;
+    return {a:periods[0],b:periods[periods.length-1],periods,all:[1,2,3,4,5,6,7].every(p=>periods.includes(p))};
   }
+
   // 第 1～7 節橫向切成 7 格，請假的節塗滿（早自習算在第 1 節前面，不另外畫）
-  const ppBar = r => `<span class="cal-pp" aria-label="${rangeText(r)}">${[1, 2, 3, 4, 5, 6, 7].map(p => `<i class="${p >= Math.max(1, r.a) && p <= r.b ? 'on' : ''}"></i>`).join('')}</span>`;
-  const ppBig = r => `<span class="cz-pp" aria-label="${rangeText(r)}">${[1, 2, 3, 4, 5, 6, 7].map(p => `<i class="${p >= Math.max(1, r.a) && p <= r.b ? 'on' : ''}">${p}</i>`).join('')}</span>`;
-  const rangeText = r => (r.all ? '全天' : r.a === r.b ? pName(r.a) : `${pName(r.a)}～${pName(r.b)}`);
+  const ppBar = r => `<span class="cal-pp" aria-label="${rangeText(r)}">${[1, 2, 3, 4, 5, 6, 7].map(p => `<i class="${r.periods.includes(p) ? 'on' : ''}"></i>`).join('')}</span>`;
+  const ppBig = r => `<span class="cz-pp" aria-label="${rangeText(r)}">${[1, 2, 3, 4, 5, 6, 7].map(p => `<i class="${r.periods.includes(p) ? 'on' : ''}">${p}</i>`).join('')}</span>`;
+  const rangeText = r => r.all ? '全天' : A.leavePeriodText(r.periods);
   const canAdd = d => (!d || schoolDay(d)) && !A.isGuest() && (isT() || !!A.me());
   // 從行事曆登記：打開「幫同學登記請假／我要請假」，起訖日期都預設那一天
   function addOn(d) {
     if (!schoolDay(d)) return toast(weekdayMessage);
     zoom = null; addD = d; paintZoom();
     setTimeout(() => (isT() && lvType !== '公假' ? $('#popKey') : null)?.focus(), 50);
+  }
+  function dayGroups(d) {
+    const groups=new Map();
+    L.rows.filter(x=>dayRange(x,d)).forEach(x=>{
+      if(!groups.has(x.key))groups.set(x.key,{...x,records:[],periods:[],from:d,to:d});
+      const group=groups.get(x.key);group.records.push(x);
+      group.periods=[...new Set([...group.periods,...A.leavePeriodsOn(x,d)])].sort((a,b)=>a-b);
+      group.type=[...new Set(group.records.map(x=>x.type))].join('、');
+      group.parentContact={contacted:group.records.every(x=>x.parentContact?.contacted)};
+    });
+    return [...groups.values()];
   }
   function calendarHtml() {
     calMonth ||= today().slice(0, 7);
@@ -278,7 +329,7 @@
     const td = today();
     for (let dd = 1; dd <= days; dd++) {
       const d = ymdStr(new Date(y, m - 1, dd)), wd = new Date(y, m - 1, dd).getDay();
-      const on = L.rows.filter(x => dayRange(x, d));
+      const on = dayGroups(d);
       cells.push(`<div class="cal-cell${d === td ? ' today' : ''}${wd % 6 === 0 ? ' wkend' : ''}${on.length ? ' has' : canAdd(d) ? ' addable' : ''}"${on.length ? ` data-lv="calDay" data-d="${d}" role="button" tabindex="0" aria-label="${m}月${dd}日 ${on.length} 人請假"` : canAdd(d) ? ` data-lv="calAdd" data-d="${d}" role="button" tabindex="0" aria-label="登記 ${m}月${dd}日 的請假"` : ''}><span class="cal-d">${dd}</span>
         ${on.map(x => `<span class="cal-nm ${deptCls(x.key)} ${TYPE_CLS[x.type] || ''}">${esc(A.parseKey(x.key).name || x.key)}${ppBar(dayRange(x, d))}</span>`).join('')}</div>`);
     }
@@ -295,17 +346,17 @@
   const wdName = d => '日一二三四五六'[new Date(d.replace(/\//g, '-') + 'T12:00').getDay()];
   function zoomHtml() {
     if (!zoom || !L) return '';
-    const d = zoom.d, on = L.rows.filter(x => dayRange(x, d));
+    const d = zoom.d, on = dayGroups(d);
     const x = zoom.id && on.find(r => r.id === zoom.id);
     const title = `${Number(d.slice(5, 7))}/${Number(d.slice(8))}（週${wdName(d)}）`;
     let body;
     if (x) {
       const r = dayRange(x, d);
-      const full = isT() ? itemHtml(x, true) : L.monitor ? itemHtml(x, false, true) : itemHtml(x, false);
+      const full = x.records.map(row=>itemHtml(row,isT(),!isT() && L.monitor)).join('');
       body = `<div class="cz-who ${deptCls(x.key)} ${TYPE_CLS[x.type] || ''}"><b>${esc(nm(x.key))}</b><span>${esc(x.type)}・這一天 ${rangeText(r)}</span>${ppBig(r)}</div>${full}`;
     } else {
       body = on.length ? `<div class="cz-list">${on.map(y => `<div class="cz-person-row"><button type="button" class="cz-nm ${deptCls(y.key)} ${TYPE_CLS[y.type] || ''}" data-lv="zoomItem" data-id="${esc(y.id)}">
-          <b>${esc(A.parseKey(y.key).name || y.key)}</b><span>${esc(A.parseKey(y.key).code || '')}・${esc(y.type)}・${rangeText(dayRange(y, d))}</span>${ppBig(dayRange(y, d))}</button>${isT() ? `<label class="cz-parent-contact"><input type="checkbox" data-lv-parent="${esc(y.id)}"${y.parentContact?.contacted ? ' checked' : ''}><span>家長已聯繫</span></label>` : ''}</div>`).join('')}</div>`
+          <b>${esc(A.parseKey(y.key).name || y.key)}</b><span>${esc(A.parseKey(y.key).code || '')}・${esc(y.type)}・${rangeText(dayRange(y, d))}</span>${ppBig(dayRange(y, d))}</button>${isT() ? `<label class="cz-parent-contact"><input type="checkbox" data-lv-parent="${esc(y.id)}" data-lv-parent-ids="${esc(y.records.map(x=>x.id).join(','))}"${y.parentContact?.contacted ? ' checked' : ''}><span>家長已聯繫</span></label>` : ''}</div>`).join('')}</div>`
         : '<p class="muted">這一天沒有人請假。</p>';
     }
     return `<div class="cal-zoom${zoom.pop ? ' pop' : ''}" data-lv="zoomClose"><div class="cz-box" data-lv="zoomBox" role="dialog" aria-label="${title} 請假">
@@ -323,6 +374,7 @@
     let h = A.sheetHead('✏️ 修改請假', isT() ? nm(x.key) : '');
     h += `<div class="lv-types" id="edTypes">${TYPES.map(t => `<button type="button" data-act="edType" data-v="${t}" aria-pressed="${t === x.type}">${t}</button>`).join('')}</div>
       <p class="muted small lv-date-note">只需登記週一至週五；週六、日不需請假，跨週末的節數會自動略過假日。</p>
+      ${periodPicker('ed',x.periods)}
       <div class="lv-grid">
         <label class="lv-f"><span>開始日期</span><input type="date" id="edFrom" value="${x.from.replace(/\//g, '-')}"></label>
         <label class="lv-f"><span>開始節次</span><select id="edFromP">${pOpt(x.fromP)}</select></label>
@@ -332,17 +384,19 @@
       <label class="lv-f"><span>說明</span><input type="text" id="edNote" maxlength="200" value="${esc(x.note || '')}"></label>
       <div class="actions"><button type="button" class="btn btn--primary wide" data-act="edSave" data-id="${esc(x.id)}">儲存修改</button></div>`;
     A.openSheet({ kind: 'leaveEdit' }, h);
+    syncPeriodPicker('ed');
   }
   A.sheetHandlers.leaveEdit = async (act, b) => {
     if (act === 'edType') { b.parentElement.querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === b)); return; }
     if (act !== 'edSave') return;
     const row = { type: $('#edTypes [aria-pressed="true"]')?.dataset.v, from: $('#edFrom').value.replace(/-/g, '/'), fromP: Number($('#edFromP').value), to: $('#edTo').value.replace(/-/g, '/'), toP: Number($('#edToP').value), note: $('#edNote').value.trim() };
+    if (!applyPeriodSelection(row,'ed')) return;
     if (!row.type) return toast('請選擇假別');
     if (!row.from || !row.to) return toast('請選擇日期');
     if (!schoolDay(row.from) || !schoolDay(row.to)) return toast(weekdayMessage);
     if (row.to < row.from || (row.to === row.from && row.toP < row.fromP)) return toast('結束的時間要在開始之後');
     b.disabled = true;
-    try { L = await A.api('editLeave', { id: b.dataset.id, row }); A.closeSheet(); toast('✓ 已修改'); render(); } catch (err) { toast(err.message); b.disabled = false; }
+    try { L = await A.api('editLeave', { id: b.dataset.id, row }); A.closeSheet(); toast('✓ 已修改'); render(); A.loadLeaves?.(null,true); } catch (err) { toast(err.message); b.disabled = false; }
   };
   // 導師總表：篩選（待處理／本月／全部）＋每個人的統計
   function teacherHtml(ro) {
@@ -360,7 +414,7 @@
       ${ro ? '<p class="muted small">班長、副班長可以看；說明和假卡只有導師看得到。</p>' : ''}
       <div class="lv-views">${tab('todo', '待處理', todo)}${L.rows.some(isLate) ? tab('late', '⚠️ 逾期未交假卡', L.rows.filter(isLate).length) : ''}${tab('month', '本月')}${tab('all', '全部')}</div>
       ${sortBtns}
-      ${list.length ? groupGong(list).map(g => (g.length > 1 ? groupHtml(g, !ro, ro) : itemHtml(g[0], !ro, ro))).join('') : `<p class="muted small">${view === 'todo' ? '沒有待處理的請假 🎉' : '沒有紀錄。'}</p>`}</details>`;
+      ${list.length ? sameDayItems(list,!ro,ro) : `<p class="muted small">${view === 'todo' ? '沒有待處理的請假 🎉' : '沒有紀錄。'}</p>`}</details>`;
     // 統計：每位同學各假別的節數（已取消的不算）
     const stat = {};
     L.rows.forEach(x => { const s = (stat[x.key] ||= {}); s[x.type] = (s[x.type] || 0) + periods(x); });
@@ -474,6 +528,7 @@
     if (act === 'add') {
       const pre = b.dataset.pre || 'lv', f = id => $(`#${pre}${id}`);
       const row = { type: lvType, from: f('From').value.replace(/-/g, '/'), fromP: Number(f('FromP').value), to: f('To').value.replace(/-/g, '/'), toP: Number(f('ToP').value), note: f('Note').value.trim() };
+      if (!applyPeriodSelection(row,pre)) return;
       if (isT()) row.parentContact = !!f('ParentContact')?.checked;
       if (isT() && lvType === '公假') { row.keys = [...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c => c.value); if (!row.keys.length) return toast('請勾選同學'); }
       else if (isT()) { row.key = f('Key').value; if (!row.key) return toast('請選擇同學'); }
@@ -487,7 +542,8 @@
       if (prev && !await warn(prev, '送出這次的請假登記前，先看一下：', '我知道了，繼續登記', true)) return;
       if (!await A.ask(`送出請假登記？\n${text}`, '送出')) return;
       b.disabled = true;
-      try { L = await A.api('addLeave', { row }); toast(row.keys ? `✓ 已幫 ${row.keys.length} 位同學登記公假，也通知他們了` : isT() ? '✓ 已幫同學登記，也通知他了' : row.type === '公假' ? '✓ 已登記，也通知導師了。記得填寫公差單、請導師和教官簽名（公差單照片可以選擇上傳）' : '✓ 已登記，也通知導師了。記得跑完假卡流程後上傳假卡'); } catch (err) { toast(err.message); b.disabled = false; return; }
+      try { L = await A.api('addLeave', { row }); toast(row.keys ? `✓ 已幫 ${row.keys.length} 位同學登記公假，也通知他們了` : isT() ? '✓ 已幫同學登記，也通知他了' : row.type === '公假' ? '✓ 已登記，記得完成公差單簽核（照片選填）' : '✓ 已登記，請完成簽核並拍照上傳假卡'); } catch (err) { toast(err.message); b.disabled = false; return; }
+      A.loadLeaves?.(null,true);
       if (pre === 'pop') { addD = null; document.body.style.overflow = ''; }
       render(); return;
     }
@@ -532,12 +588,15 @@
       const checkbox = e.target, contacted = checkbox.checked;
       checkbox.disabled = true;
       (async () => {
-        try { L = await A.api('setLeaveParentContact', { id: checkbox.dataset.lvParent, contacted }); toast(contacted ? '✓ 已記錄家長已聯繫' : '已取消家長已聯繫'); render(); }
+        try { for(const id of (checkbox.dataset.lvParentIds||checkbox.dataset.lvParent).split(',')) L = await A.api('setLeaveParentContact', { id, contacted }); toast(contacted ? '✓ 已記錄家長已聯繫' : '已取消家長已聯繫'); render(); }
         catch (err) { checkbox.checked = !contacted; toast('儲存失敗：' + err.message); }
         finally { checkbox.disabled = false; }
       })();
       return;
     }
+    const periodPickerEl=e.target.closest?.('[data-period-picker]');
+    if(periodPickerEl){syncPeriodPicker(periodPickerEl.dataset.periodPicker);return;}
+    if (['lvFrom','popFrom','edFrom'].includes(e.target.id)) syncPeriodPicker(e.target.id.replace('From',''));
     if (e.target.matches?.('[data-lvm]')) { const pre = e.target.dataset.lvm, n = document.querySelectorAll(`[data-lvm="${pre}"]:checked`).length; const o = $(`#${pre}MultiN`); if (o) o.textContent = n ? `已選 ${n} 位` : ''; }
     if (['lvFrom','lvTo','popFrom','popTo','edFrom','edTo'].includes(e.target.id) && e.target.value && !schoolDay(e.target.value)) { toast(weekdayMessage); e.target.value = ''; return; }
     const to = { lvFrom: 'lvTo', popFrom: 'popTo', edFrom: 'edTo' }[e.target.id];
@@ -564,13 +623,26 @@
       const x = find(p.id); if (!x || x.status === '已取消') throw new Error('找不到這筆請假');
       x.parentContact = { contacted: p.contacted === true, by: me, time };
     }
-    if (action === 'addLeave') { const r = p.row; if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage); (A.isTeacher() && r.keys ? r.keys : [A.isTeacher() ? r.key : me]).forEach((k, i) => all.push({ id: 'lv' + Date.now() + i, time, t: Date.now(), cardT: 0, key: k, type: r.type, from: r.from, fromP: r.fromP, to: r.to, toP: r.toP, note: r.note || '', status: '已登記', cards: [], reply: '', by: me, parentContact: { contacted: A.isTeacher() && r.parentContact === true, by: me, time } })); }
+    if (action === 'addLeave') {
+      const r=p.row;
+      if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage);
+      const keys=A.isTeacher() && r.keys ? r.keys : [A.isTeacher()?r.key:me];
+      const clashes=(key)=>all.some(x=>x.key===key && x.status!=='已取消' && A.leavePeriodsOn(x,r.from).some(p=>A.leavePeriodsOn(r,r.from).includes(p)));
+      if(keys.some(clashes))throw new Error('這位同學在所選日期與節次已有請假或曠課紀錄');
+      keys.forEach((key,i)=>{
+        const old=all.find(x=>x.key===key && x.type===r.type && x.from===r.from && x.to===r.to && r.from===r.to && ['已登記','退回'].includes(x.status) && !x.cardT && !x.cards.length);
+        if(old){
+          old.periods=[...new Set([...A.leavePeriodsOn(old,r.from),...A.leavePeriodsOn(r,r.from)])].sort((a,b)=>a-b);
+          old.fromP=old.periods[0];old.toP=old.periods[old.periods.length-1];
+        }else all.push({id:'lv'+Date.now()+i,time,t:Date.now(),cardT:0,key,...r,status:'已登記',cards:[],reply:'',by:me,parentContact:{contacted:A.isTeacher() && r.parentContact===true,by:me,time}});
+      });
+    }
     if (action === 'leaveCard') { const x = find(p.id), cid = 'c' + Date.now(); store.set(CK, { ...store.get(CK, {}), [cid]: p.data }); x.cards.push(cid); x.status = '已上傳假卡'; x.cardT ||= Date.now(); }
     if (action === 'getLeaveCard') { const d = store.get(CK, {})[p.fid]; if (!d) throw new Error('找不到這張假卡'); return { ok: true, d }; }
     if (action === 'setLeaveStatus') (p.ids || [p.id]).forEach(id => { const x = find(id); if (p.status === '假卡上傳錯誤' && x.status !== p.status) { x.cardT = 0; store.set('indoor.points.v1.test', [...store.get('indoor.points.v1.test', []), { id: 'bad-' + Date.now(), student: x.key, points: -0.3, cat: '請假', reason: '假卡上傳錯誤', by: A.D.teacherLabel, ts: Date.now(), time: A.fmtDate(new Date()) }]); } x.status = p.status; x.reply = p.reply || ''; });
     if (action === 'delLeaveCard') { const x = find(p.id); x.cards = x.cards.filter(c => c !== p.fid); if (!x.cards.length && x.status === '已上傳假卡') x.status = '已登記'; }
     if (action === 'cancelLeave') (p.ids || [p.id]).forEach(id => { find(id).status = '已取消'; });
-    if (action === 'editLeave') { if(!schoolDay(p.row.from)||!schoolDay(p.row.to))throw new Error(weekdayMessage); const x = find(p.id); Object.assign(x, { type: p.row.type, from: p.row.from, fromP: p.row.fromP, to: p.row.to, toP: p.row.toP, note: p.row.note || '' }); }
+    if (action === 'editLeave') { if(!schoolDay(p.row.from)||!schoolDay(p.row.to))throw new Error(weekdayMessage); const x = find(p.id); Object.assign(x, { type: p.row.type, from: p.row.from, fromP: p.row.fromP, to: p.row.to, toP: p.row.toP, periods:p.row.periods||null, note: p.row.note || '' }); }
     if (action === 'setLeaveRules') store.set(RK, p.text || '');
     store.set(KEY, all);
     const monitor = !A.isTeacher() && A.jobsOf(me || '').roles.some(r => /^副?班長$/.test(String(r).trim()));

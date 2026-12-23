@@ -280,8 +280,9 @@ test('teacher can record parent contact during leave creation; student input can
   const first=t.c.leaveRows()[0];
   assert.equal(t.eval(`controlRead('LEAVE_PARENT:${first.id}',{}).contacted`),true);
   t.c.addLeave({key:'student'},{...row,fromP:3,toP:4});
-  const second=t.c.leaveRows()[1];
-  assert.equal(t.eval(`controlRead('LEAVE_PARENT:${second.id}',{}).contacted`),undefined);
+  const merged=t.c.leaveRows();
+  assert.equal(merged.length,1);
+  assert.equal(t.eval(`controlRead('LEAVE_PARENT:${first.id}',{}).contacted`),true);
 });
 test('unfinished duty remains queued across same-day reads and continues next school day',()=>{
   const t=dutySetup(),r=t.c.dutyStateV2({teacher:true}),key=r.today.list[0];
@@ -744,4 +745,98 @@ test('reading finished work selection persists a closed status instead of leavin
  t.eval("controlSave('WORK_PICK',{open:true,order:['student'],turn:0,picks:{student:'out:I2'}})");
  assert.equal(t.c.workPickView({teacher:true}).open,false);
  assert.equal(t.eval("controlRead('WORK_PICK',{}).open"),false);
+});
+
+
+test('discontinuous leave keeps gaps available and merges pending same-day entries without resetting deadlines',()=>{
+ const t=setup('2026-10-23T00:00:00Z');
+ const r={type:'病假',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:7,periods:[1,5,7],note:'first'};
+ t.c.addLeave({key:'student'},r);
+ const first=t.c.leaveRows()[0];
+ assert.deepEqual(Array.from(first.periods),[1,5,7]);
+ assert.equal(t.c.cleanLeaves(r.from).cleaningLeaves.student,undefined);
+ t.c.addLeave({key:'student'},{...r,periods:[6]});
+ const merged=t.c.leaveRows();
+ assert.equal(merged.length,1);assert.equal(merged[0].id,first.id);assert.equal(merged[0].t,first.t);
+ assert.deepEqual(Array.from(merged[0].periods),[1,5,6,7]);
+ assert.ok(t.c.cleanLeaves(r.from).cleaningLeaves.student);
+ assert.throws(()=>t.c.addLeave({key:'student'},{...r,periods:[5]}),/已有請假/);
+ assert.doesNotThrow(()=>t.c.addLeave({key:'student'},{...r,type:'事假',periods:[2]}));
+ assert.throws(()=>t.c.prepareLeave('student',{...r,periods:[8]},['student']),/有效/);
+ assert.throws(()=>t.c.prepareLeave('student',{...r,to:'2026/10/26'},['student']),/同一天/);
+ assert.ok(t.mails.every(m=>m.to==='student'));
+});
+
+test('editing a discontinuous leave preserves exact periods and checks overlap with absence',()=>{
+ const t=setup(),r={type:'病假',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:7,periods:[1,5,7]};
+ t.c.addLeave({key:'student'},r);const id=t.c.leaveRows()[0].id;
+ t.c.editLeave({teacher:true},id,{...r,periods:[1,4]});
+ assert.deepEqual(Array.from(t.c.leaveRows()[0].periods),[1,4]);
+ t.c.recordAbsence({teacher:true},{key:'student',date:r.from,fromP:6,toP:6});
+ assert.throws(()=>t.c.editLeave({teacher:true},id,{...r,periods:[6]}),/已有請假或曠課/);
+ assert.deepEqual(Array.from(t.c.leaveRows().find(x=>x.id===id).periods),[1,4]);
+ assert.ok(t.mails.every(m=>m.to==='student'));
+});
+
+test('lunch donation requires an actual order and period four leave, and falls back when preferred student is absent',()=>{
+ const t=setup(),day='2026/10/23';
+ const leave=(key,periods,status='已登記',type='事假')=>({key,from:day,to:day,fromP:0,toP:7,periods,status,type});
+ // Persist through the production helper so property naming stays opaque to the test.
+ t.eval("controlSave('LUNCH_RECIPIENT:student','helper')");
+ let rows=[leave('student',[4]),leave('inspector',[1,2]),leave('cadre',[4],'已取消')];
+ let result=t.c.lunchDonationsForDay(day,rows,['student','inspector','cadre']);
+ assert.equal(result.length,1);assert.equal(result[0].recipient,'helper');
+ rows.push(leave('helper',[4]));
+ result=t.c.lunchDonationsForDay(day,rows,['student']);
+ assert.equal(result[0].recipient,'');
+ assert.equal(t.c.lunchDonationsForDay(day,[leave('student',[5])],['student']).length,0);
+ assert.equal(t.c.lunchDonationsForDay(day,[leave('student',[4])],[]).length,0);
+ assert.equal(t.c.lunchDonationsForDay(day,[leave('student',[4],'已確認','曠課')],['student']).length,0);
+});
+
+test('actual lunch date follows the previous order week and extended two-week plans',()=>{
+ const t=setup('2026-10-23T00:00:00Z');
+ t.c.lunchRows=week=>week==='2026/10/12'?{student:{choice:'要'}}:{helper:{choice:'不要'}};
+ assert.deepEqual(Array.from(t.c.lunchOrdersForDay('2026/10/23')),['student']);
+ assert.deepEqual(Array.from(t.c.lunchOrdersForDay('2026/10/24')),[]);
+ t.props['LUNCH_ADJ_2026/10/05']=JSON.stringify({days:10});
+ t.c.lunchRows=week=>week==='2026/10/05'?{inspector:{choice:'要'}}:{};
+ assert.deepEqual(Array.from(t.c.lunchOrdersForDay('2026/10/23')),['inspector']);
+ t.props['LUNCH_ADJ_2026/10/05']=JSON.stringify({days:0});
+ assert.deepEqual(Array.from(t.c.lunchOrdersForDay('2026/10/23')),[]);
+});
+
+test('magic cans cost five and add one capacity without healing or exceeding the owner total',()=>{
+ const t=setup(),sh=t.eval('petSheet()');
+ sh.appendRow(['pet','student','',new t.Date(),'', 'cat','',2,'','寵物','','',5,'']);
+ sh.appendRow(['egg','student','',new t.Date(),'', '','',3,'','待孵','','',3,'']);
+ t.c.petTick=()=>{};t.c.getPets=()=>({ok:true});t.c.coinsOf=()=>({coins:10});
+ t.c.magicPetCan({key:'student'},'pet');
+ assert.equal(t.c.petRows()[0].cap,6);assert.equal(t.c.petRows()[0].hp,2);assert.equal(t.spend[0].points,5);
+ assert.throws(()=>t.c.magicPetCan({key:'helper'},'pet'),/自己/);
+ t.c.magicPetCan({key:'student'},'pet');
+ assert.equal(t.c.petRows()[0].cap,7);
+ assert.throws(()=>t.c.magicPetCan({key:'student'},'pet'),/已達 10/);
+ assert.equal(t.spend.length,2);
+ sh.getRange(2,13).setValue(5);t.c.coinsOf=()=>({coins:4});
+ assert.throws(()=>t.c.magicPetCan({key:'student'},'pet'),/點數不足/);
+ assert.equal(t.c.petRows()[0].cap,5);
+ t.c.coinsOf=()=>({coins:10});t.c.addSpend=()=>{throw Error('write failed');};
+ assert.throws(()=>t.c.magicPetCan({key:'student'},'pet'),/write failed/);
+ assert.equal(t.c.petRows()[0].cap,5);
+});
+
+test('image-only announcements stay visible and image reads require a visible post',()=>{
+ const t=setup();
+ const sh=t.c.getSheet('公布欄',['時間','內容','發布人','編號','狀態','修改紀錄','圖片']);
+ sh.appendRow([new t.Date(),'','student','picture','','','private-image']);
+ sh.appendRow([new t.Date(),'hidden','student','deleted','已刪除','','private-hidden']);
+ const posts=t.c.getBoard({key:'student'});
+ assert.equal(posts.length,1);assert.equal(posts[0].image,true);assert.equal(posts[0].text,'');
+ assert.throws(()=>t.c.getBoardImage({key:'student'},'deleted'),/找不到/);
+ t.c.DriveApp={getFileById:id=>({getBlob:()=>({getContentType:()=> 'image/png',getBytes:()=>[1,2,3]})})};
+ t.c.Utilities.base64Encode=()=> 'AQID';
+ assert.equal(t.c.getBoardImage({key:'student'},'picture').data,'data:image/png;base64,AQID');
+ assert.throws(()=>t.c.boardImageBlob('data:image/svg+xml;base64,QQ=='),/格式/);
+ assert.throws(()=>t.c.boardImageBlob('data:image/png;base64,'+'A'.repeat(14000004)),/10 MB/);
 });

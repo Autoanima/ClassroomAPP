@@ -205,6 +205,11 @@
     }
     if (A.isGuest()) h += whiteboardButton;
     const ls = A.leaveState?.();
+    const donationNow=new Date(), donationMinute=donationNow.getHours()*60+donationNow.getMinutes();
+    const donations=(ls?.donations||[]).filter(x=>x.date===A.fmtDate(donationNow));
+    if(donationMinute>=600 && donationMinute<780 && donations.length) {
+      h+=`<section class="seat-lunch-donations" data-lunch-donations><b>🍱 今日便當轉送</b>${donations.map(x=>`<p>今天我（${esc(A.parseKey(x.key).name||x.key)}）請假，便當貢獻給「${esc(x.recipient ? A.parseKey(x.recipient).name||x.recipient : '班上需要的人')}」。</p>`).join('')}</section>`;
+    }
     if (ls) {
       const keys = Object.keys(ls.leaves), date = A.fmtDate(new Date()).slice(5);
       const leaveOpen = !!root.querySelector?.('.seat-leave-status')?.open;
@@ -1416,7 +1421,10 @@
   // 倒數計時
   let tickPolled = false;
   setInterval(() => {
-    const today = A.fmtDate(new Date());
+    const clock=new Date(), minute=clock.getHours()*60+clock.getMinutes();
+    const donationBanner=document.querySelector('[data-lunch-donations]');
+    if(donationBanner && (minute<600 || minute>=780))donationBanner.remove();
+    const today = A.fmtDate(clock);
     document.querySelectorAll('#tab-seats .wx[data-wx-exp]').forEach(el => { if (el.dataset.wxExp < today) el.remove(); });
     const els = document.querySelectorAll('#tab-seats .cd');
     els.forEach(el => {
@@ -1429,6 +1437,10 @@
       }
     });
   }, 500);
+
+  setInterval(()=>{
+    if(!document.hidden && A.started() && A.currentTab()==='seats')A.loadLeaves?.(null,true);
+  },60e3);
 
   // 預先載入：座位表＋大頭照（最花時間的部分）
   A.addPrefetch('seats', async () => {
@@ -1465,7 +1477,7 @@
     return `<div class="snap-today">📝 今日請假 <b>${data.todayPeriods.length} 節</b> ${types.map(esc).join('、')||'無登記'}${data.todayPeriods.length?`<small>第 ${data.todayPeriods.join('、')} 節</small>`:''}</div>
       <b class="snap-title">🧹 近 10 天（含今天）</b><div class="snap-days">${data.days.map(d=>`<span title="${esc(d.date)}"><small>${esc(d.date.slice(5))}</small><b>${dayStatus(d)}</b></span>`).join('')}</div>
       <small class="muted">✅ 好　△ 瑕疵　❌ 不好　🚫 掃地未出席　⚪ 無檢查紀錄</small>
-      <details><summary>📅 出缺席登記（${attendance.length} 天）</summary>${attendance.length?attendance.map(d=>`<div class="snap-row"><time>${esc(d.date.slice(5))}</time><span>${d.leave.map(x=>`${esc(x.type)} ${x.fromP===0?'早自習':`第${x.fromP}節`}～第${x.toP}節`).join('、')}</span></div>`).join(''):'<p class="muted small">近 10 天沒有請假或曠課登記。</p>'}<small class="muted">未登記不代表已確認出席。</small></details>
+      <details><summary>📅 出缺席登記（${attendance.length} 天）</summary>${attendance.length?attendance.map(d=>`<div class="snap-row"><time>${esc(d.date.slice(5))}</time><span>${d.leave.map(x=>`${esc(x.type)} ${A.leavePeriodText(x.periods||Array.from({length:x.toP-x.fromP+1},(_,i)=>x.fromP+i))}`).join('、')}</span></div>`).join(''):'<p class="muted small">近 10 天沒有請假或曠課登記。</p>'}<small class="muted">未登記不代表已確認出席。</small></details>
       <details open><summary>⚖️ 近期加扣分（近 10 天，最多 12 筆）</summary>${data.points.length?data.points.map(x=>`<div class="snap-row"><time>${esc(x.date.slice(5))}</time><b class="${x.p<0?'minus':'plus'}">${x.p>0?'+':''}${x.p}</b><span>${esc(x.cat)}・${esc(x.reason)}<small>✍️ ${esc(x.by)}</small></span></div>`).join(''):'<p class="muted small">尚無登記紀錄。</p>'}</details>`;
   }
   async function loadSeatSnapshot(key,id) {

@@ -94,7 +94,7 @@ const SHEET_MAIL = '飛鴿傳書';         // 站內信：3 天後在 App 上消
 const HEAD_MAIL = ['時間', '寄件人', '收件人', '內容', '編號', '收件人刪除'];
 const MAIL_DAYS = 3, MAIL_PER_DAY = 10;
 const SHEET_BOARD = '公布欄';          // 導師、幹部的留言（例如作業）；刪除只做標記，紀錄保留
-const HEAD_BOARD = ['時間', '內容', '發布人', '編號', '狀態', '修改紀錄'];
+const HEAD_BOARD = ['時間', '內容', '發布人', '編號', '狀態', '修改紀錄', '圖片'];
 const BOARD_DAYS = 14;
 const SHEET_CARDS = '道具卡';          // 免費道具卡的發放紀錄（各科段考獎勵）
 const HEAD_CARDS = ['時間', '同學', '卡片', '張數', '來源'];
@@ -114,11 +114,11 @@ const HEAD_POINTS = ['日期', '同學', '分數', '類別', '理由', '登記�
 
 // 學生（身分證字號登入）可以用的動作
 const SHOP_OK = { studentSnapshot:1, homeworkCollection:1, sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
-const STUDENT_OK = Object.assign({ classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
+const STUDENT_OK = Object.assign({ setLunchRecipient: 1, classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoardImage: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
 // 幹部（自己的身分證字號登入）可以用的動作；環保股長另外可以做掃地檢查
-const CADRE_OK = Object.assign({ classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
+const CADRE_OK = Object.assign({ setLunchRecipient: 1, classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoardImage: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
 // 任課老師（不用密碼）：只能抽籤、看座位表
-const GUEST_OK = { boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideImage: 1, getTimetable: 1, getPets: 1, petImage: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getDrawLog: 1, addDrawLog: 1, rankInfo: 1, getBoard: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, accImages: 1, getDrawFx: 1, drawUsed: 1, getDuty: 1 };
+const GUEST_OK = { boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideImage: 1, getTimetable: 1, getPets: 1, petImage: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getDrawLog: 1, addDrawLog: 1, rankInfo: 1, getBoardImage: 1, getBoard: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, accImages: 1, getDrawFx: 1, drawUsed: 1, getDuty: 1 };
 const CHECKER_OK = { cleanLeaves: 1, notifyCheck: 1, saveRecords: 1, uploadPhoto: 1, getCheckLive: 1, setCheckLive: 1 };
 const MONITOR_OK = { addDrawLog: 1, getDrawFx: 1, drawUsed: 1 };   // 用學生身分登入的班長、副班長：可以抽籤
 
@@ -225,6 +225,7 @@ function doPost(e) {
       case 'setCourseHelpers': return json(setCourseHelpers(who, req.course, req.keys));
       case 'postCourse': return json(postCourse(who, req.course, req.text));
       case 'delCoursePost': return json(delCoursePost(who, req.id));
+      case 'magicPetCan': return json(magicPetCan(who, req.id));
       case 'feedPet': return json(feedPet(who, req.id));
       case 'petRide': return json(petRide(who, req.id, req.ride));
       case 'rideLook': return json(rideLook(who, String(req.kind || ''), req.data, req.owner));
@@ -259,6 +260,7 @@ function doPost(e) {
       case 'openGiftBox': return json(openGiftBox(who, String(req.id || ''), !!req.noImg));
       case 'giftBoxImage': return json(giftBoxImage(String(req.id || '')));
       case 'createGiftBox': return json(createGiftBox(who, req.data));
+      case 'setLunchRecipient': return json(setLunchRecipient(who, req.key));
       case 'getLunch': return json(getLunch(who));
       case 'setLunch': return json(setLunch(who, String(req.choice || '')));
       case 'setLunchAdj': return json(setLunchAdj(who, req.early, req.days));
@@ -280,7 +282,8 @@ function doPost(e) {
       case 'sendMail': return json(sendMail(who, String(req.to || ''), req.text));
       case 'delMail': return json(delMail(who, req.id));
       case 'getBoard': return json({ ok: true, posts: getBoard(who) });
-      case 'addPost': return json({ ok: true, posts: addPost(who, req.text) });
+      case 'getBoardImage': return json(getBoardImage(who, String(req.id || '')));
+      case 'addPost': return json({ ok: true, posts: addPost(who, req.text, req.image) });
       case 'editPost': return json({ ok: true, posts: editPost(who, String(req.id || ''), req.text) });
       case 'delPost': return json({ ok: true, posts: delPost(who, String(req.id || '')) });
       case 'getDuty': return json({ ok: true, duty: dutyStateV2(who).today });
@@ -895,9 +898,10 @@ function studentSnapshot(who, requested) {
   const dailyPeriods = Object.fromEntries(dates.map(d=>[d,new Set()]));
   leaveRows().filter(x=>x.key===key && x.status!=='已取消').forEach(x=>days.forEach(d=>{
     if (!d.school || d.date<x.from || d.date>x.to) return;
-    const a=d.date===x.from?x.fromP:0,b=d.date===x.to?x.toP:7;
-    const entry={type:x.type,fromP:a,toP:b}; d.leave.push(entry);
-    for(let p=Math.max(1,a);p<=Math.min(7,b);p++)dailyPeriods[d.date].add(p);
+    const periods=leavePeriodsOn(x,d.date);
+    if(!periods.length)return;
+    d.leave.push({type:x.type,fromP:periods[0],toP:periods[periods.length-1],periods});
+    periods.filter(p=>p>0).forEach(p=>dailyPeriods[d.date].add(p));
   }));
   const live=getSS().getSheetByName(SHEET_LIVE);
   if(live && live.getLastRow()>1) {
@@ -1428,8 +1432,8 @@ function nthWeekday(d, n) {
   for (let i = 0; i < 40; i++, x = new Date(x.getTime() + 86400e3)) if (dowOf(x) <= 5 && ++c >= n) return x;
   return x;
 }
-function lunchNow() {
-  const now = new Date(), tz = CONFIG.TIMEZONE;
+function lunchNow(at) {
+  const now = at || new Date(), tz = CONFIG.TIMEZONE;
   const dow = Number(Utilities.formatDate(now, tz, 'u')), hm = Number(Utilities.formatDate(now, tz, 'HHmm')); // 1＝週一
   const mon = new Date(now.getTime() - (dow - 1) * 86400e3);
   const week = ymd(mon), adj = lunchAdj(week);
@@ -1486,7 +1490,7 @@ function lunchRows(week) {
 /** 系統寄的信（寄件人是「🍱 訂便當小幫手」） */
 function botMail(list, from) {
   const ignored = ignoredStudents();
-  list = list.filter(entry => !ignored.has(entry[0]));
+  list = list.filter(entry => !ignored.has(entry[0]) && !(from === LEAVE_BOT && entry[0] === CONFIG.TEACHER_NAME));
   if (!list.length) return;
   const sh = getSheet(SHEET_MAIL, HEAD_MAIL), now = new Date();
   sh.getRange(sh.getLastRow() + 1, 1, list.length, HEAD_MAIL.length).setValues(list.map(m => [now, from || LUNCH_BOT, m[0], m[1], Utilities.getUuid().slice(0, 8), '']));
@@ -1550,7 +1554,44 @@ function getLunch(who) {
     me: who.teacher ? CONFIG.TEACHER_NAME : who.key, canPay: !who.teacher && treasurers().indexOf(who.key) >= 0,   // 只有總務股長可以勾繳費（導師不行）
     report: lunchReport(L, rows, students),
     change: changeView(who), canChange: canChange(who),
+    recipient: controlRead('LUNCH_RECIPIENT:' + (who.teacher ? CONFIG.TEACHER_NAME : who.key), ''),
   };
+}
+function setLunchRecipient(who, key) {
+  const me = who.teacher ? CONFIG.TEACHER_NAME : who.key;
+  if (who.role==='G' || (!who.teacher && !getStudents().students.includes(me))) throw new Error('請先登入班級帳號');
+  key = String(key || '');
+  if (key && (key===me || !getStudents().students.includes(key))) throw new Error('請選擇其他仍參與班務的同學');
+  controlSave('LUNCH_RECIPIENT:' + me, key);
+  return getLunch(who);
+}
+/** 回推實際供餐週，包含跨兩週訂餐與零天停訂設定。 */
+function lunchOrdersForDay(day) {
+  if (!dutySchoolDay(day)) return [];
+  const date=Utilities.parseDate(day,CONFIG.TIMEZONE,'yyyy/MM/dd');
+  const monday=dutyDateAdd(day,1-dowOf(date)), orders=new Set(), students=getStudents().students;
+  for (const offset of [-14,-7]) {
+    const week=dutyDateAdd(monday,offset);
+    const plan=lunchNow(Utilities.parseDate(week,CONFIG.TIMEZONE,'yyyy/MM/dd'));
+    if (plan.skip || day<plan.start) continue;
+    const start=Utilities.parseDate(plan.start,CONFIG.TIMEZONE,'yyyy/MM/dd');
+    const end=ymd(nthWeekday(start,plan.days));
+    if (day>end) continue;
+    const rows=lunchRows(week);
+    students.forEach(key=>{if(rows[key]?.choice==='要')orders.add(key);});
+  }
+  return [...orders];
+}
+function lunchDonationsForDay(day, records, orders) {
+  const absent=new Set();
+  records.filter(x=>x.status!=='已取消' && x.type!=='曠課').forEach(x=>{
+    if(leavePeriodsOn(x,day).includes(4))absent.add(x.key);
+  });
+  const students=new Set(getStudents().students);
+  return orders.filter(key=>students.has(key) && absent.has(key)).map(key=>{
+    const preferred=controlRead('LUNCH_RECIPIENT:'+key,'');
+    return {key,recipient:preferred && students.has(preferred) && !absent.has(preferred) && preferred!==key ? preferred : '',date:day};
+  });
 }
 function setLunch(who, choice) {
   if (choice !== '要' && choice !== '不要') throw new Error('請選「要」或「不要」');
@@ -2160,6 +2201,24 @@ function getPets(who) {
   return { incubators: incubatorsOf(who.key), pendingGiftEggs: boxBonusRows().filter(x => x.key === who.key && !x.egg).length, ok: true, rides: rides, owned: owned, rideImgs: rideImgs, ridePrice: RIDE_PRICE, pets: rows.filter(x => petLive(x) || (x.status === '覓食' && x.died > week)).map(x => Object.assign(petPub(x), { feeders: feeders(x.id), boostUses: boosts[x.id] || 0, hatchChance: Math.min(1, PET.HATCH_OK * Math.pow(2, boosts[x.id] || 0)) })),
     gone: rows.filter(x => x.status === '飛走' && x.hatch > week).map(petPub), hatchOk: PET.HATCH_OK, me: who.teacher ? CONFIG.TEACHER_NAME : who.key, now: Date.now(), food: PET.FOOD, max: PET.MAX_HP };
 }
+/** 神奇罐罐購買後立即使用：上限 +1，保留現有 HP，主人合計上限最多 10。 */
+function magicPetCan(who, id) {
+  const owner=who.teacher?CONFIG.TEACHER_NAME:who.key, price=5;
+  if(who.role==='G')throw new Error('請先登入班級帳號');
+  withLock(()=>{
+    petTick();
+    const live=petRows().filter(x=>x.owner===owner && petLive(x));
+    const pet=live.find(x=>x.id===String(id) && x.status==='寵物');
+    if(!pet)throw new Error('請選擇自己仍在班上的寵物');
+    if(live.reduce((sum,x)=>sum+x.cap,0)>=PET.MAX_HP)throw new Error('你的蛋與寵物上限合計已達 10，無法再使用神奇罐罐');
+    if(!who.teacher && coinsOf(owner).coins<price)throw new Error('神奇罐罐需要 5 點，點數不足');
+    const cell=petSheet().getRange(pet.row,13);
+    cell.setValue(pet.cap+1);
+    try { addSpend(owner,who.teacher?0:price,'神奇罐罐',pet.id,'生命值上限 '+pet.cap+' → '+(pet.cap+1)+'，現有生命值不變'); }
+    catch(error){cell.setValue(pet.cap);throw error;}
+  });
+  return getPets(who);
+}
 /** 餵罐罐：花 1 點，+1 HP（最多補到這隻自己的上限） */
 function feedPet(who, id) {
   const me = who.teacher ? CONFIG.TEACHER_NAME : who.key;
@@ -2523,7 +2582,7 @@ function getMail(who) {
   try { lunchTick(); } catch (e) { Logger.log('訂便當定時工作失敗：' + e); }
   try { investTick(); } catch (e) { Logger.log('投資競賽定時工作失敗：' + e); }
   const me = mailName(who), since = Date.now() - MAIL_DAYS * 86400e3;
-  return mailRows().filter(m => m.to === me && m.t >= since && !m.del).sort((a, b) => b.t - a.t).map(m => ({ t: m.t, time: m.time, from: m.from, to: m.to, text: m.text, id: m.id }));
+  return mailRows().filter(m => m.to === me && m.t >= since && !m.del && !(who.teacher && m.from === LEAVE_BOT)).sort((a, b) => b.t - a.t).map(m => ({ t: m.t, time: m.time, from: m.from, to: m.to, text: m.text, id: m.id }));
 }
 function sendMail(who, to, text) {
   text = String(text || '').trim().slice(0, 200);
@@ -2546,30 +2605,57 @@ function getBoard(who) {
   if (!sh || sh.getLastRow() < 2) return [];
   const since = Date.now() - BOARD_DAYS * 86400e3;
   return sh.getRange(2, 1, sh.getLastRow() - 1, HEAD_BOARD.length).getValues()
-    .filter(r => r[0] instanceof Date && (r[0].getTime() >= since || repeated.includes(String(r[3]))) && !String(r[4]) && String(r[1]).trim())
-    .map(r => ({ id: String(r[3]), t: r[0].getTime(), date: ymd(r[0]), time: Utilities.formatDate(r[0], CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm'), text: String(r[1]), by: String(r[2]) }))
+    .filter(r => r[0] instanceof Date && (r[0].getTime() >= since || repeated.includes(String(r[3]))) && !String(r[4]) && (String(r[1]).trim() || String(r[6] || '').trim()))
+    .map(r => ({ id: String(r[3]), t: r[0].getTime(), date: ymd(r[0]), time: Utilities.formatDate(r[0], CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm'), text: String(r[1]), by: String(r[2]), image: !!r[6] }))
     .sort((a, b) => b.t - a.t);
 }
-function addPost(who, text) {
+function boardImageBlob(data) {
+  const match=String(data || '').match(/^data:image\/(jpeg|png|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+  if(!match)throw new Error('圖片請使用 JPG、PNG、WebP 或 GIF 格式');
+  if(match[2].length>14e6)throw new Error('圖片超過 10 MB，請勾選壓縮或改選較小的圖片');
+  const bytes=Utilities.base64Decode(match[2]);
+  if(bytes.length>10*1024*1024)throw new Error('圖片超過 10 MB，請勾選壓縮或改選較小的圖片');
+  return Utilities.newBlob(bytes,'image/'+match[1],'公告圖片.'+(match[1]==='jpeg'?'jpg':match[1]));
+}
+function addPost(who, text, image) {
   text = String(text || '').trim().slice(0, 300);
-  if (!text) throw new Error('請寫下要公布的內容');
-  withLock(() => {
-    const sh = getSheet(SHEET_BOARD, HEAD_BOARD);
-    sh.getRange(sh.getLastRow() + 1, 1, 1, HEAD_BOARD.length).setValues([[new Date(), text, who.teacher ? CONFIG.TEACHER_NAME : who.key, Utilities.getUuid().slice(0, 8), '', '']]);
-  });
-  return getBoard();
+  if (!text && !image) throw new Error('請輸入公告內容或選擇圖片');
+  const blob=image ? boardImageBlob(image) : null;
+  let file;
+  try {
+    withLock(() => {
+      if(blob){
+        const root=getRootFolder(), folders=root.getFoldersByName('公告圖片');
+        file=(folders.hasNext()?folders.next():root.createFolder('公告圖片')).createFile(blob);
+      }
+      const sh = getSheet(SHEET_BOARD, HEAD_BOARD);
+      if(sh.getRange(1,7).getValue()!==HEAD_BOARD[6])sh.getRange(1,7).setValue(HEAD_BOARD[6]);
+      sh.getRange(sh.getLastRow()+1,1,1,HEAD_BOARD.length).setValues([[new Date(),text,who.teacher?CONFIG.TEACHER_NAME:who.key,Utilities.getUuid().slice(0,8),'','',file?file.getId():'']]);
+    });
+  } catch(error) {
+    if(file)file.setTrashed(true);
+    throw error;
+  }
+  return getBoard(who);
+}
+function getBoardImage(who,id) {
+  if(!getBoard(who).some(p=>p.id===id && p.image))throw new Error('找不到這則公告的圖片');
+  const sh=getSS().getSheetByName(SHEET_BOARD);
+  const row=sh.getRange(2,1,sh.getLastRow()-1,HEAD_BOARD.length).getValues().find(r=>String(r[3])===id);
+  const blob=DriveApp.getFileById(String(row[6])).getBlob();
+  return {ok:true,data:'data:'+blob.getContentType()+';base64,'+Utilities.base64Encode(blob.getBytes())};
 }
 /** 修改：只能改自己的（導師可以改全部）；原本的內容記在「修改紀錄」欄 */
 function editPost(who, id, text) {
   text = String(text || '').trim().slice(0, 300);
-  if (!text) throw new Error('內容不能是空的（不要的話請按刪除）');
   withLock(() => {
     const sh = getSheet(SHEET_BOARD, HEAD_BOARD);
     const n = sh.getLastRow() - 1;
-    const vals = n > 0 ? sh.getRange(2, 1, n, 6).getValues() : [];
+    const vals = n > 0 ? sh.getRange(2, 1, n, HEAD_BOARD.length).getValues() : [];
     const i = vals.findIndex(r => String(r[3]) === id);
     if (i < 0 || String(vals[i][4])) throw new Error('找不到這則留言');
     if (!who.teacher && String(vals[i][2]) !== who.key) throw new Error('只能修改自己發布的留言');
+    if (!text && !vals[i][6]) throw new Error('請輸入公告內容');
     const log = String(vals[i][5] || '') + (vals[i][5] ? '\n' : '') + Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'MM/dd HH:mm') + ' 修改前：' + String(vals[i][1]);
     sh.getRange(i + 2, 2).setValue(text);
     sh.getRange(i + 2, 6).setValue(log);
@@ -3352,16 +3438,16 @@ function cleanLeaves(date) {
   const d = /^\d{4}\/\d\d\/\d\d$/.test(String(date)) ? String(date) : ymd(new Date()), out = {}, cleaning = {}, ignored = ignoredStudents();
   const dayOfWeek = Number(Utilities.formatDate(Utilities.parseDate(d, CONFIG.TIMEZONE, 'yyyy/MM/dd'), CONFIG.TIMEZONE, 'u'));
   if (dayOfWeek > 5) return {ok:true,date:d,leaves:{},cleaningLeaves:{},cleaningWindow:'14:00～15:00'};
-  leaveRows().forEach(x => {
+  const records=leaveRows();
+  records.forEach(x => {
     if (ignored.has(x.key) || x.status === '已取消' || !x.key || x.from > d || x.to < d) return;
-    const when = x.from < d && x.to > d ? '整天' : x.from === d && x.to === d && x.fromP === x.toP ? PERIOD(x.fromP)
-      : (x.from === d ? PERIOD(x.fromP) : '早上') + '～' + (x.to === d ? PERIOD(x.toP) : '放學');
+    const periods = leavePeriodsOn(x,d);
+    if (!periods.length) return;
+    const when = leavePeriodText(periods);
     (out[x.key] = out[x.key] || []).push(x.type + ' ' + when);
-    // 掃地時段 14:00～15:00 對應第 6 節；跨日請假只看當天涵蓋的節次。
-    const first = x.from === d ? Number(x.fromP) : 0, last = x.to === d ? Number(x.toP) : 7;
-    if (first <= 6 && last >= 6) (cleaning[x.key] = cleaning[x.key] || []).push(x.type + ' ' + when);
+    if (periods.includes(6)) (cleaning[x.key] = cleaning[x.key] || []).push(x.type + ' ' + when);
   });
-  return { ok: true, date: d, leaves: out, cleaningLeaves: cleaning, cleaningWindow: '14:00～15:00' };
+  return { ok: true, date: d, leaves: out, cleaningLeaves: cleaning, donations: lunchDonationsForDay(d,records,lunchOrdersForDay(d)), cleaningWindow: '14:00～15:00' };
 }
 
 // ── ⚔️ 擂台賽：同學互相挑戰（英文單字／日文五十音）；雙方接受後同時開始，同一組題目、每題 5 秒，
@@ -4143,11 +4229,15 @@ function json(obj) {
 
 // ════════ 📝 請假：同學登記、上傳簽好章的假卡；導師看總表、確認或退回 ════════
 const SHEET_LEAVE = '請假';
-const HEAD_LEAVE = ['編號', '登記時間', '同學', '假別', '開始日期', '開始節', '結束日期', '結束節', '說明', '狀態', '假卡', '導師備註', '登記人', '更新時間', '假卡上傳時間', '取消人'];
+const HEAD_LEAVE = ['編號', '登記時間', '同學', '假別', '開始日期', '開始節', '結束日期', '結束節', '說明', '狀態', '假卡', '導師備註', '登記人', '更新時間', '假卡上傳時間', '取消人', '指定節次'];
 const LEAVE_TYPES = ['事假', '病假', '公假', '喪假', '生理假', '身心調適假'];
 const LEAVE_BOT = '📝 請假通知';
 // 狀態：已登記（還沒交假卡）→ 已上傳假卡（等導師確認）→ 已確認；或 退回、已取消
-const leaveSheet = () => textSheet(SHEET_LEAVE, HEAD_LEAVE, [5, 7]);
+const leaveSheet = () => {
+  const sh=textSheet(SHEET_LEAVE,HEAD_LEAVE,[5,7]);
+  if(sh.getRange(1,17).getValue()!==HEAD_LEAVE[16])sh.getRange(1,17).setValue(HEAD_LEAVE[16]);
+  return sh;
+};
 function leaveRows() {
   const sh = getSS().getSheetByName(SHEET_LEAVE);
   if (!sh || sh.getLastRow() < 2) return [];
@@ -4157,12 +4247,34 @@ function leaveRows() {
     key: String(r[2]).trim(), type: String(r[3]), from: d(r[4]), fromP: Number(r[5]) || 0, to: d(r[6]), toP: Number(r[7]) || 0, note: String(r[8]),
     status: String(r[9]), cards: String(r[10] || '').split(',').filter(String), reply: String(r[11]), by: String(r[12]),
     cardT: r[14] instanceof Date ? r[14].getTime() : 0,   // 第一次上傳假卡的時間（算「登記 → 上傳假卡」花了幾天）
-    upd: r[13] instanceof Date ? r[13].getTime() : 0, cancelBy: String(r[15] || ''),
+    upd: r[13] instanceof Date ? r[13].getTime() : 0, cancelBy: String(r[15] || ''), periods: arenaJson(String(r[16] || '')) || null,
   })).filter(x => x.id);
 }
-const leavePub = x => ({ id: x.id, time: x.time, t: x.t, cardT: x.cardT, key: x.key, type: x.type, from: x.from, fromP: x.fromP, to: x.to, toP: x.toP, note: x.note, status: x.status, cards: x.cards, reply: x.reply, by: x.by });
+const leavePub = x => ({ id: x.id, time: x.time, t: x.t, cardT: x.cardT, key: x.key, type: x.type, from: x.from, fromP: x.fromP, to: x.to, toP: x.toP, periods: x.periods || null, note: x.note, status: x.status, cards: x.cards, reply: x.reply, by: x.by });
+function leavePeriodsOn(x, day) {
+  if (day < x.from || day > x.to || !dutySchoolDay(day)) return [];
+  if (x.from === x.to && Array.isArray(x.periods)) return x.periods;
+  const first = day === x.from ? Number(x.fromP) : 0;
+  const last = day === x.to ? Number(x.toP) : 7;
+  return Array.from({length:Math.max(0,last-first+1)},(_,i)=>first+i);
+}
+function leavePeriodText(periods) {
+  const list = [...new Set(periods)].sort((a,b)=>a-b), groups=[];
+  for (const p of list) {
+    const tail = groups[groups.length-1];
+    if (tail && p===tail[1]+1) tail[1]=p;
+    else groups.push([p,p]);
+  }
+  return groups.map(([a,b])=>PERIOD(a)+(a===b?'':'～'+PERIOD(b))).join('、');
+}
+function selectedLeavePeriods(r) {
+  if (r.periods == null) return null;
+  if (r.from !== (r.to || r.from)) throw new Error('點選節次請使用同一天；跨日請假請用起訖節次');
+  if (!Array.isArray(r.periods) || !r.periods.length || r.periods.some(p=>!Number.isInteger(p)||p<0||p>7)) throw new Error('請點選有效的請假節次');
+  return [...new Set(r.periods)].sort((a,b)=>a-b);
+}
 const PERIOD = p => (Number(p) === 0 ? '早自習' : '第' + p + '節');
-const leaveText = x => x.type + '：' + x.from.slice(5) + ' ' + PERIOD(x.fromP) + (x.from === x.to ? (x.fromP === x.toP ? '' : '～' + PERIOD(x.toP)) : ' ～ ' + x.to.slice(5) + ' ' + PERIOD(x.toP));
+const leaveText = x => x.periods && x.from===x.to ? x.type+'：'+x.from.slice(5)+' '+leavePeriodText(x.periods) : x.type + '：' + x.from.slice(5) + ' ' + PERIOD(x.fromP) + (x.from === x.to ? (x.fromP === x.toP ? '' : '～' + PERIOD(x.toP)) : ' ～ ' + x.to.slice(5) + ' ' + PERIOD(x.toP));
 /** 請假逾期：登記後超過 LEAVE_LATE_DAYS 天還沒上傳假卡 → 只寄一次飛鴿傳書給同學（任何人打開 App 讀請假時檢查） */
 // 公假：線下流程是公差單（填寫公差單 → 導師簽名 → 教官簽名）
 const leaveDoc = x => (x && x.type === '公假' ? '公差單' : '假卡');
@@ -4178,9 +4290,7 @@ function leaveCardDeadline(item, records) {
     const periods = new Set();
     for (const row of absences) {
       if (row.from > day || row.to < day) continue;
-      const start = row.from === day ? row.fromP : 1;
-      const end = row.to === day ? row.toP : 7;
-      for (let period = Math.max(1, start); period <= end; period++) periods.add(period);
+      leavePeriodsOn(row, day).filter(p=>p>0).forEach(p=>periods.add(p));
     }
     if (periods.size < 7) remaining--;
   }
@@ -4198,11 +4308,17 @@ function assertLeaveSchoolDays(from, to) {
 }
 function assertLeaveAvailable(records, item, exceptId) {
   assertLeaveSchoolDays(item.from, item.to);
-  const from = item.from + ':' + item.fromP, to = item.to + ':' + item.toP;
-  if (records.some(row => row.key === item.key && row.id !== exceptId && row.status !== '已取消' &&
-    row.from + ':' + row.fromP <= to && row.to + ':' + row.toP >= from)) {
-    throw new Error('這位同學在所選日期與節次已有請假或曠課紀錄');
-  }
+  const overlaps = records.some(row => {
+    if (row.key !== item.key || row.id === exceptId || row.status === '已取消') return false;
+    const first = row.from > item.from ? row.from : item.from;
+    const last = row.to < item.to ? row.to : item.to;
+    for (let day=first; day<=last; day=dutyDateAdd(day,1)) {
+      const occupied = new Set(leavePeriodsOn(row,day));
+      if (leavePeriodsOn(item,day).some(p=>occupied.has(p))) return true;
+    }
+    return false;
+  });
+  if (overlaps) throw new Error('這位同學在所選日期與節次已有請假或曠課紀錄');
 }
 
 function leaveTick() {
@@ -4267,11 +4383,26 @@ function addLeave(who, r) {
     const records = leaveRows();
     entries.forEach(entry => assertLeaveAvailable(records, entry));
     const sheet = leaveSheet(), now = new Date(), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
-    const rows = entries.map(x => [Utilities.getUuid().slice(0,8), now, x.key, x.type, x.from, x.fromP, x.to, x.toP, x.note, '已登記', '', '', by, now, '', '']);
-    sheet.getRange(sheet.getLastRow()+1,1,rows.length,HEAD_LEAVE.length).setValues(rows);
-    if (who.teacher && r.parentContact === true) rows.forEach(row => {
-      controlSave('LEAVE_PARENT:' + row[0], { contacted: true, by, time: Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm') });
-      controlAudit(who, '家長聯繫狀態', row[0], '新增請假：家長已聯繫');
+    entries.forEach(x => {
+      // 同日、同假別且尚未繳卡的登記合為一筆，保留原登記與逾期起算時間。
+      const previous = records.find(y=>y.key===x.key && y.type===x.type && y.from===x.from && y.to===x.to && x.from===x.to && ['已登記','退回'].includes(y.status) && !y.cardT && !y.cards.length);
+      let id;
+      if (previous) {
+        const periods = [...new Set([...leavePeriodsOn(previous,x.from),...leavePeriodsOn(x,x.from)])].sort((a,b)=>a-b);
+        id = previous.id;
+        sheet.getRange(previous.row,6).setValue(periods[0]);
+        sheet.getRange(previous.row,8).setValue(periods[periods.length-1]);
+        sheet.getRange(previous.row,17).setValue(JSON.stringify(periods));
+        sheet.getRange(previous.row,14).setValue(now);
+        if (x.note && x.note!==previous.note) sheet.getRange(previous.row,9).setValue([previous.note,x.note].filter(Boolean).join('；').slice(0,200));
+      } else {
+        id = Utilities.getUuid().slice(0,8);
+        sheet.appendRow([id, now, x.key, x.type, x.from, x.fromP, x.to, x.toP, x.note, '已登記', '', '', by, now, '', '', x.periods ? JSON.stringify(x.periods) : '']);
+      }
+      if (who.teacher && r.parentContact === true) {
+        controlSave('LEAVE_PARENT:' + id, { contacted: true, by, time: Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm') });
+        controlAudit(who, '家長聯繫狀態', id, '新增請假：家長已聯繫');
+      }
     });
   });
   entries.forEach(entry => notifyNewLeave(who, entry));
@@ -4284,18 +4415,18 @@ function prepareLeave(key, r, students) {
   if (LEAVE_TYPES.indexOf(type) < 0) throw new Error('請選擇假別');
   const okDate = s => /^\d{4}\/\d\d\/\d\d$/.test(s);
   const from = String(r.from || ''), to = String(r.to || from);
-  const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));   // 早自習＝0，第 1～7 節（沒有第 8 節）
+  const periods = selectedLeavePeriods(r);
+  const fromP = periods ? periods[0] : Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = periods ? periods[periods.length-1] : Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));   // 早自習＝0，第 1～7 節（沒有第 8 節）
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
   assertLeaveSchoolDays(from, to);
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
-  return {key,type,from,fromP,to,toP,note:String(r.note || '').trim().slice(0,200)};
+  return {key,type,from,fromP,to,toP,periods,note:String(r.note || '').trim().slice(0,200)};
 }
 
 function notifyNewLeave(who, x) {
-  const {key,type,note} = x;
-  if (!who.teacher) botMail([[CONFIG.TEACHER_NAME, '📝 ' + key + ' 登記了請假\n' + leaveText(x) + (note ? '\n說明：' + note : '') + (type === '公假' ? '\n（公差單照片是選填；簽完後就可以在「請假」總表確認）\n' : '\n（簽好的' + leaveDoc(x) + '上傳後，就可以在「請假」總表確認）\n') + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
-  else botMail([[key, '📝 導師幫你登記了' + (type === '公假' ? '公假' : '請假') + '\n' + leaveText(x) + '\n' + (type === '公假' ? '請記得填寫公差單 → 導師簽名 → 教官簽名（公差單照片可以選擇上傳，不一定要）。' : '請記得跑完流程（' + leaveFlow(x) + '），簽完後在 App 上傳' + leaveDoc(x) + '照片。') + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
+  botMail([[x.key, '📷 請完成請假手續\n' + leaveText(x) + '\n請完成簽核流程（' + leaveFlow(x) + '），再把完成的' + leaveDoc(x) + '拍照上傳 App。' + (x.type==='公假'?'公差單照片為選填。':'') + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
 }
+
 function leaveFolder() {
   const root = getRootFolder(), it = root.getFoldersByName('請假卡');
   return it.hasNext() ? it.next() : root.createFolder('請假卡');
@@ -4318,7 +4449,6 @@ function leaveCard(who, id, data) {
     if (!sh.getRange(1, 15).getValue()) sh.getRange(1, 15).setValue(HEAD_LEAVE[14]).setFontWeight('bold').setBackground('#ede7fb');   // 舊的工作表補上欄位名稱
     if (!x.cardT) sh.getRange(x.row, 15).setValue(new Date()).setNumberFormat('yyyy/mm/dd hh:mm');
   });
-  if (!who.teacher) botMail([[CONFIG.TEACHER_NAME, '📝 ' + x.key + ' 上傳了' + leaveDoc(x) + '，請確認\n' + leaveText(x) + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   return getLeave(who);
 }
 function getLeaveCard(who, fid) {
@@ -4343,7 +4473,6 @@ function delLeaveCard(who, id, fid) {
   });
   // 同學刪掉假卡：通知導師
   const n = x.cards.length - 1;
-  if (!who.teacher) botMail([[CONFIG.TEACHER_NAME, '🗑 ' + x.key + ' 刪除了一張假卡照片\n' + leaveText(x) + '\n' + (n ? '還剩 ' + n + ' 張假卡。' : '已經沒有假卡了，等同學重新上傳。') + '\n（刪掉的照片還在雲端硬碟「請假卡」資料夾）\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   return getLeave(who);
 }
 /** 導師：確認（已確認）或退回（寫原因）；同學會收到飛鴿傳書 */
@@ -4386,7 +4515,8 @@ function editLeave(who, id, r) {
   if (LEAVE_TYPES.indexOf(type) < 0) throw new Error('請選擇假別');
   const okDate = s => /^\d{4}\/\d\d\/\d\d$/.test(s);
   const from = String(r.from || ''), to = String(r.to || from);
-  const fromP = Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));
+  const periods = selectedLeavePeriods(r);
+  const fromP = periods ? periods[0] : Math.max(0, Math.min(7, Math.trunc(Number(r.fromP) || 0))), toP = periods ? periods[periods.length-1] : Math.max(0, Math.min(7, Math.trunc(Number(r.toP) || 0)));
   if (!okDate(from) || !okDate(to)) throw new Error('請選擇日期');
   assertLeaveSchoolDays(from, to);
   if (to < from || (to === from && toP < fromP)) throw new Error('結束的時間要在開始之後');
@@ -4395,16 +4525,16 @@ function editLeave(who, id, r) {
     const sh = leaveSheet();
     const records = leaveRows(), current = records.find(y => y.id === id);
     if (!current || current.status === '已取消' || (!who.teacher && (current.type === '曠課' || current.status === '已確認'))) throw new Error('這筆紀錄已變更，請重新讀取');
-    assertLeaveAvailable(records, {key:x.key,from,to,fromP,toP}, id);
+    assertLeaveAvailable(records, {key:x.key,from,to,fromP,toP,periods}, id);
     if (current.type === '曠課') {
       sh.getRange(x.row, 4, 1, 9).setValues([[type,from,fromP,to,toP,note,'已登記','','']]);
       controlAudit(who, '曠課改為請假', x.key, type + ' ' + from + ' ～ ' + to);
     } else sh.getRange(x.row, 4, 1, 6).setValues([[type, from, fromP, to, toP, note]]);
+    sh.getRange(x.row, 17).setValue(periods ? JSON.stringify(periods) : '');
     sh.getRange(x.row, 14).setValue(new Date());
   });
-  const y = { type: type, from: from, fromP: fromP, to: to, toP: toP };
+  const y = { type, from, fromP, to, toP, periods };
   if (who.teacher) botMail([[x.key, '✏️ 導師修改了你的請假\n' + leaveText(y) + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
-  else botMail([[CONFIG.TEACHER_NAME, '✏️ ' + x.key + ' 修改了請假\n原本：' + leaveText(x) + '\n改成：' + leaveText(y) + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   return getLeave(who);
 }
 function cancelLeave(who, id, quiet) {
@@ -4419,8 +4549,7 @@ function cancelLeave(who, id, quiet) {
     sh.getRange(x.row, 16).setValue(who.teacher ? '導師' : absenceManager ? who.key : '本人');
   });
   // 同學自己取消：通知導師（導師幫同學取消：通知同學）
-  if (!who.teacher) botMail([[CONFIG.TEACHER_NAME, '🗑 ' + x.key + ' 取消了請假\n' + leaveText(x) + (x.cards.length ? '\n（原本已上傳假卡 ' + x.cards.length + ' 張）' : '') + '\n紀錄還留在試算表「請假」工作表（狀態：已取消）。\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
-  else botMail([[x.key, '🗑 導師取消了你的請假\n' + leaveText(x) + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
+  if (who.teacher) botMail([[x.key, '🗑 導師取消了你的請假\n' + leaveText(x) + '\n' + CONFIG.SITE_URL + '#tab=leave']], LEAVE_BOT);
   return quiet ? null : getLeave(who);
 }
 function setLeaveRules(who, text) {

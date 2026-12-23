@@ -113,7 +113,9 @@
     const canFood = S.unlimited || S.coins >= 1;
     h += `<div class="panel shop-petfood"><h3>🥫 寵物罐罐</h3>
       <div class="pf-row"><span class="pf-ico">🥫</span><div class="pf-what"><b>罐罐（1 點）</b><div class="muted small">餵班級寵物 +1 🍚。寵物每天會餓掉 1 🍚，0 🍚 就會跑出去自己覓食；這週餵越多次，牠越常跑去你的座位旁邊睡覺 💤</div></div>
-        <button type="button" class="btn${canFood ? ' btn--primary' : ''}" data-s="petfood"${canFood ? '' : ' disabled'}>買來餵牠</button></div></div>`;
+        <button type="button" class="btn${canFood ? ' btn--primary' : ''}" data-s="petfood"${canFood ? '' : ' disabled'}>買來餵牠</button></div>
+      <div class="pf-row"><span class="pf-ico">✨🥫</span><div class="pf-what"><b>神奇罐罐（5 點）</b><div class="muted small">購買後立即用於自己的寵物，生命值上限 +1，現有生命值維持原值。你的蛋與寵物上限合計最多 10。</div></div>
+        <button type="button" class="btn" data-s="magicPetCan"${S.unlimited||S.coins>=5?'':' disabled'}>選擇寵物</button></div></div>`;
     const othersN = Object.values(S.others || {}).flat().length;
     const md = S.myDraw || {};
     if (md.transfer || md.sure?.length) {
@@ -249,6 +251,8 @@
       if (!RD || !await A.ask(`花 ${S.ridePrice || 10} 點買「${RD.name}」給你的寵物？\n永久保存，不會消耗。`, '購買')) return;
       b.disabled = true;
       try { S = await doing('buyRide', { kind: b.dataset.kind }); toast(`✓ 買到${RD.name}了！到寵物卡的「🚗 交通工具」讓牠坐上去`); render(); A.emit?.('petsReload'); } catch (err) { toast(err.message); b.disabled = false; }
+    } else if (act === 'magicPetCan') {
+      await A.openMagicPetCan?.();
     } else if (act === 'petfood') {
       A.openPetFeeder?.();
     } else if (act === 'firework') {
@@ -807,6 +811,7 @@
   }
   A.flashTest = () => playFlash(A.students().filter(k => A.decoOf(k).length).slice(0, 12)); // 除錯用
 
+  A.refreshShop = () => load(true);
   A.tabHooks.shop = () => {
     fromCache();
     render();
