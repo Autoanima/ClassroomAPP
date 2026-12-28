@@ -269,3 +269,18 @@ test('unified roster save carries outdoor inspectors and workers while preservin
  await c.sheetHandlers.roster('rosterSave',{});
  assert.equal(saved.inspectors.I1,'environment');assert.equal(saved.jobs.J01[0],'indoor');assert.equal(saved.outdoor.inspectors.I1,'north');assert.equal(saved.outdoor.inspectors.I2,'south');assert.equal(saved.outdoor.jobs.J01[0],'outside');
 });
+
+
+test('concurrent identical reads share one request, mutations stay distinct, and failed reads can retry',async()=>{
+ const s=read('app.js'),calls=[];
+ const c=vm.createContext({settings:{gasUrl:'url',sid:'one'},apiRequest:(action,payload)=>new Promise((resolve,reject)=>calls.push({action,resolve,reject}))});
+ vm.runInContext(s.slice(s.indexOf('  const pendingReads='),s.indexOf('  async function apiRequest(')),c);
+ const first=c.api('getStudents'),second=c.api('getStudents');
+ assert.equal(calls.length,1);calls[0].resolve({ok:true});
+ await Promise.all([first,second]);
+ const retry=c.api('getStudents');assert.equal(calls.length,2);calls[1].reject(Error('offline'));
+ await assert.rejects(retry,/offline/);
+ const fresh=c.api('getStudents');assert.equal(calls.length,3);calls[2].resolve({ok:true});await fresh;
+ const w1=c.api('addLeave',{}),w2=c.api('addLeave',{});
+ assert.equal(calls.length,5);calls[3].resolve({ok:true});calls[4].resolve({ok:true});await Promise.all([w1,w2]);
+});

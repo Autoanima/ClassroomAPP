@@ -148,15 +148,34 @@
       catch (err) { toast(err.message); b.disabled = false; }
     }
   };
+  let history=null,historyLoading=false,historyOpen=false;
+  function historyHtml() {
+    return `<details class="panel lunch-history"${historyOpen?' open':''}><summary><b>🗓 最近 21 天的訂餐名單</b></summary><div class="lunch-history-list">
+      ${historyLoading?'<p class="muted">讀取中…</p>':history===null?'<button type="button" class="btn" data-l="history">讀取歷史名單</button>':history.length?history.map(week=>{
+        const yes=week.rows.filter(x=>x.choice==='要'),no=week.rows.filter(x=>x.choice==='不要'),none=week.rows.filter(x=>!x.choice);
+        return `<details><summary><b>${esc(week.week.slice(5))} 這週登記</b>・供餐 ${esc(week.meal)}・訂餐 ${yes.length} 人</summary>
+          <ul class="lunch-list">${yes.map(x=>`<li><span>${esc(nm(x.key))}</span><span class="tag">${x.paid?'已繳費':'未登記繳費'}</span></li>`).join('')}</ul>
+          <p class="muted small">不訂（${no.length}）：${no.map(x=>esc(nm(x.key))).join('、')||'—'}</p><p class="muted small">未登記（${none.length}）：${none.map(x=>esc(nm(x.key))).join('、')||'—'}</p></details>`;
+      }).join(''):'<p class="muted small">最近 21 天沒有歷史訂餐紀錄。</p>'}
+      ${history!==null?'<button type="button" class="btn" data-l="history">重新讀取</button>':''}</div></details>`;
+  }
+  async function loadHistory() {
+    if(historyLoading)return;
+    historyLoading=true;render();
+    try{history=(await A.api('getLunchHistory')).history;}catch(error){toast(error.message);}
+    finally{historyLoading=false;render();}
+  }
   let adjOpen = false;
-  $('#lunchRoot').addEventListener('toggle', e => { if (e.target.classList?.contains('lunch-adj')) adjOpen = e.target.open; }, true);
+  $('#lunchRoot').addEventListener('toggle', e => {
+    if(e.target.classList?.contains('lunch-history')){historyOpen=e.target.open;if(historyOpen && history===null && !historyLoading)loadHistory();}
+ if (e.target.classList?.contains('lunch-adj')) adjOpen = e.target.open; }, true);
   function render() {
     const root = $('#lunchRoot');
     if (!L) { root.innerHTML = `<div class="panel"><p class="muted">讀取中…</p></div>`; return; }
     const yes = L.rows.filter(r => r.choice === '要'), no = L.rows.filter(r => r.choice === '不要'), none = L.rows.filter(r => !r.choice);
     const mine = L.rows.find(r => r.key === L.me);
     // 一張卡片：標題＋狀態、時間軸、我的狀態＋要訂／不訂
-    let h = timeline(mine) + recipientHtml() + adjHtml();
+    let h = timeline(mine) + recipientHtml() + adjHtml() + historyHtml();
     const myOwe = !L.canChange && L.change?.bal?.[L.me];
     if (myOwe) h += `<div class="panel chg-mine">💸 總務還欠你 <b>${myOwe} 元</b>零錢，之後會還你。</div>`;
     if (L.first) h += `<p class="muted small center">週四 ${esc(L.first.time)} 第一次統計：要 ${L.first.yes} 人・不要 ${L.first.no} 人・未登記 ${L.first.none} 人</p>`;
@@ -179,6 +198,7 @@
     const b = e.target.closest('[data-l]');
     if (!b || b.disabled) return;
     const act = b.dataset.l;
+    if(act==='history'){historyOpen=true;return loadHistory();}
     if (act === 'recipient') {
       b.disabled=true;
       try { L=await A.api('setLunchRecipient',{key:$('#lunchRecipient').value}); toast('已儲存便當轉送對象'); A.loadLeaves?.(null,true); }
@@ -215,7 +235,7 @@
   // ── 測試模式：存在這台裝置；時間規則和正式版一樣 ──
   const prevTest = A.testSeatApi;
   A.testSeatApi = async (action, p = {}) => {
-    if (!['setLunchRecipient', 'getLunch', 'setLunch', 'setLunchPaid', 'setLunchAdj', 'lunchChange'].includes(action)) return prevTest ? prevTest(action, p) : null;
+    if (!['getLunchHistory', 'setLunchRecipient', 'getLunch', 'setLunch', 'setLunchPaid', 'setLunchAdj', 'lunchChange'].includes(action)) return prevTest ? prevTest(action, p) : null;
     const KEY = 'indoor.lunch.v1.test';
     const now = new Date(), dow = now.getDay() || 7, hm = now.getHours() * 100 + now.getMinutes();
     const mon = new Date(now); mon.setDate(now.getDate() - (dow - 1));
@@ -231,6 +251,11 @@
     const locked = !days || dow > cut || (dow === cut && hm >= 1200);
     void m5;
     const all = store.get(KEY, {}), rows = all[week] || (all[week] = {});
+    if(action==='getLunchHistory'){
+      const since=new Date(now);since.setDate(since.getDate()-21);
+      const history=Object.keys(all).filter(w=>w<week && new Date(w.replaceAll('/','-')+'T12:00').getTime()+4*864e5>=since.getTime()).sort().reverse().map(w=>({week:w,meal:'依當週登記',rows:Object.entries(all[w]).map(([key,r])=>({key,...r}))}));
+      return {ok:true,history};
+    }
     const T = A.D.teacherLabel || '導師', me = A.isTeacher() ? T : A.me();
     if (action === 'setLunch') { if (locked) throw new Error('本週登記已經在週五中午 12 點截止了，下週一再開放'); rows[me] = { choice: p.choice, time: A.fmtTime(now), paid: rows[me]?.paid || false }; }
     if (action === 'setLunchPaid') { if (!rows[p.key] && p.key === T) rows[T] = { choice: '要', time: '', paid: false }; if (!rows[p.key] || rows[p.key].choice !== '要') throw new Error('這位同學沒有訂便當'); rows[p.key].paid = p.paid; }

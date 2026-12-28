@@ -1421,7 +1421,21 @@
     }
     return { ok: true, sheetName: '（測試模式）', sheetUrl: '' };
   }
-  async function api(action, payload = {}) {
+  const pendingReads=new Map();
+  const sharedReadActions=new Set(['getStudents','getRoster','getSeats','getFaces','getLeave','cleanLeaves','getLunch','getLunchHistory','getPets','shopState','getBoard','getMail','rankInfo','getCheckLive','getTimetable']);
+  async function api(action,payload={}) {
+    if(!sharedReadActions.has(action)){
+      pendingReads.clear();
+      return apiRequest(action,payload).finally(()=>pendingReads.clear());
+    }
+    const key=JSON.stringify([action,payload,settings.gasUrl,settings.sid,settings.token,settings.me,settings.role]);
+    if(!pendingReads.has(key)){
+      const pending=apiRequest(action,payload).finally(()=>{if(pendingReads.get(key)===pending)pendingReads.delete(key);});
+      pendingReads.set(key,pending);
+    }
+    return pendingReads.get(key);
+  }
+  async function apiRequest(action, payload = {}) {
     if (TEST) return testApi(action, payload);
     if (!settings.gasUrl) throw new Error('尚未設定雲端網址');
     const auth = /Login$/.test(action) ? {} : usesSid() ? { sid: settings.sid } : { token: settings.token };
@@ -2588,7 +2602,7 @@
   };
 
   // ── 自動更新：切回 App 或每 10 分鐘檢查 GitHub 上的檔案有沒有變 ──
-  const WATCH = ['index.html', 'sw.js','config.js', 'js/map-data.js', 'js/sel-engine.js', 'js/app.js', 'js/seats.js', 'js/points.js', 'js/draw.js', 'js/shop.js', 'js/line.js', 'js/board.js', 'js/mail.js', 'js/fund.js', 'js/lunch.js', 'js/giftbox.js', 'js/vocab.js', 'js/invest-engine.js', 'js/invest.js', 'js/leave.js', 'js/prefetch.js', 'css/style.css'];
+  const WATCH = ['index.html', 'sw.js','config.js', 'js/map-data.js', 'js/sel-engine.js', 'js/app.js', 'js/seats.js', 'js/points.js', 'js/draw.js', 'js/shop.js', 'js/line.js', 'js/board.js', 'js/mail.js', 'js/fund.js', 'js/lunch.js', 'js/giftbox.js', 'js/vocab.js', 'js/invest-engine.js', 'js/invest.js', 'js/leave.js', 'js/notes.js', 'js/prefetch.js', 'css/style.css'];
   async function fingerprint() {
     try {
       const tags = await Promise.all(WATCH.map(async u => {

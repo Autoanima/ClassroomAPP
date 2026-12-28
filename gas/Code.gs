@@ -114,9 +114,9 @@ const HEAD_POINTS = ['日期', '同學', '分數', '類別', '理由', '登記�
 
 // 學生（身分證字號登入）可以用的動作
 const SHOP_OK = { studentSnapshot:1, homeworkCollection:1, sellItem: 1, giftCard: 1, shopState: 1, accImages: 1, buyAcc: 1, giftAcc: 1, saveDeco: 1, stealAcc: 1, buyFirework: 1, swapSeatCard: 1, createAcc: 1, delAcc: 1, buyDrawCard: 1, buyWeather: 1 };
-const STUDENT_OK = Object.assign({ setLunchRecipient: 1, classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoardImage: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
+const STUDENT_OK = Object.assign({ getLunchHistory: 1, setLunchRecipient: 1, classControl: 1, rankOrder: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getLunch: 1, setLunch: 1, getDrawLog: 1, getFund: 1, getMail: 1, sendMail: 1, rankInfo: 1, getBoardImage: 1, getBoard: 1, getDuty: 1, setDuty: 1, getRoster: 1, getSeats: 1, getFaces: 1, stuState: 1, stuWish: 1, stuPick: 1 }, SHOP_OK);
 // 幹部（自己的身分證字號登入）可以用的動作；環保股長另外可以做掃地檢查
-const CADRE_OK = Object.assign({ setLunchRecipient: 1, classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoardImage: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
+const CADRE_OK = Object.assign({ getLunchHistory: 1, setLunchRecipient: 1, classControl: 1, buyIncubator: 1, useIncubator: 1, weeklySelfPoint: 1, boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideLook: 1, rideImage: 1, petRide: 1, buyRide: 1, giftRide: 1, getTimetable: 1, postCourse: 1, delCoursePost: 1, petIncubate: 1, lunchChange: 1, delMail: 1, petAllot: 1, getPets: 1, magicPetCan: 1, feedPet: 1, petLook: 1, petImage: 1, checkHistory: 1, getCheckLive: 1, postAppeal: 1, getCheckins: 1, checkin: 1, pointsBoard: 1, delLeaveCard: 1, getHomework: 1, saveHomework: 1, delHomework: 1, markHomework: 1, remindHomework: 1, setLunchAdj: 1, arenaState: 1, arenaChallenge: 1, arenaRespond: 1, arenaReady: 1, arenaProgress: 1, getLeave: 1, addLeave: 1, editLeave: 1, leaveCard: 1, getLeaveCard: 1, cancelLeave: 1, giftBoxImage: 1, getFundReceipt: 1, addFundReceipt: 1, investState: 1, investOrder: 1, investCancel: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, createGiftBox: 1, getLunch: 1, setLunch: 1, setLunchPaid: 1, getDrawLog: 1, addDrawLog: 1, getFund: 1, addFund: 1, delFund: 1, getPacks: 1, startPack: 1, signPack: 1, cancelPack: 1, getMail: 1, sendMail: 1, editPost: 1, rankInfo: 1, rankOrder: 1, saveSeats: 1, saveDefaultSeats: 1, getBoardImage: 1, getBoard: 1, addPost: 1, delPost: 1, saveRoster: 1, getDuty: 1, setDuty: 1, getDrawFx: 1, drawUsed: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, selState: 1, addPoints: 1, getPoints: 1, delPoints: 1 }, SHOP_OK);
 // 任課老師（不用密碼）：只能抽籤、看座位表
 const GUEST_OK = { boardPrefs: 1, setBoardPref: 1, cleanLeaves: 1, rideImage: 1, getTimetable: 1, getPets: 1, petImage: 1, getFaceHD: 1, getGiftBoxes: 1, openGiftBox: 1, getDrawLog: 1, addDrawLog: 1, rankInfo: 1, getBoardImage: 1, getBoard: 1, ping: 1, getRoster: 1, getStudents: 1, getSeats: 1, getFaces: 1, accImages: 1, getDrawFx: 1, drawUsed: 1, getDuty: 1 };
 const CHECKER_OK = { cleanLeaves: 1, notifyCheck: 1, saveRecords: 1, uploadPhoto: 1, getCheckLive: 1, setCheckLive: 1 };
@@ -261,6 +261,9 @@ function doPost(e) {
       case 'giftBoxImage': return json(giftBoxImage(String(req.id || '')));
       case 'createGiftBox': return json(createGiftBox(who, req.data));
       case 'setLunchRecipient': return json(setLunchRecipient(who, req.key));
+      case 'getLunchHistory': return json(getLunchHistory(who));
+      case 'getFeatureNotes': return json(getFeatureNotes(who));
+      case 'saveFeatureNote': return json(saveFeatureNote(who,req));
       case 'getLunch': return json(getLunch(who));
       case 'setLunch': return json(setLunch(who, String(req.choice || '')));
       case 'setLunchAdj': return json(setLunchAdj(who, req.early, req.days));
@@ -1545,17 +1548,62 @@ function lunchTick() {
 function getLunch(who) {
   try { lunchTick(); } catch (e) { Logger.log('訂便當定時工作失敗：' + e); }
   const L = lunchNow(), rows = lunchRows(L.week), students = getStudents().students;
+  const effective=lunchWithTeacher(rows,students), W=effective.rows;
   const first = PropertiesService.getScriptProperties().getProperty('LUNCH_T1_' + L.week);
   return {
     ok: true, week: L.week, meal: L.meal, locked: L.locked, first: first ? JSON.parse(first) : null,
     early: L.early, cut: L.cut, cutText: L.cutText, days: L.days, defDays: L.defDays, overlap: L.overlap, skip: L.skip, start: L.start, adjBy: L.adjBy, adjTime: L.adjTime,
     canAdj: canLunchAdj(who), maxDays: LUNCH_MAX_DAYS,
-    rows: lunchWithTeacher(rows, students).people.map(k => { const W = lunchWithTeacher(rows, students).rows; return { key: k, choice: W[k] ? W[k].choice : '', paid: W[k] ? W[k].paid : false, time: W[k] ? W[k].time : '', auto: !!(W[k] && W[k].auto) }; }),
+    rows: effective.people.map(k => { return { key: k, choice: W[k] ? W[k].choice : '', paid: W[k] ? W[k].paid : false, time: W[k] ? W[k].time : '', auto: !!(W[k] && W[k].auto) }; }),
     me: who.teacher ? CONFIG.TEACHER_NAME : who.key, canPay: !who.teacher && treasurers().indexOf(who.key) >= 0,   // 只有總務股長可以勾繳費（導師不行）
     report: lunchReport(L, rows, students),
     change: changeView(who), canChange: canChange(who),
     recipient: controlRead('LUNCH_RECIPIENT:' + (who.teacher ? CONFIG.TEACHER_NAME : who.key), ''),
   };
+}
+/** 最近 21 天的歷史訂餐週，保留當時名單與繳費狀態供唯讀查閱。 */
+function getLunchHistory(who) {
+  if(who.role==='G')throw new Error('請使用班級帳號');
+  const today=ymd(new Date()), monday=scoreWeek(), since=dutyDateAdd(today,-21);
+  const people=getStudents(true).students;
+  const history=[];
+  for(let week=dutyDateAdd(monday,-7);dutyDateAdd(week,4)>=since;week=dutyDateAdd(week,-7)){
+    const orders=lunchRows(week);
+    if(!Object.keys(orders).length)continue;
+    const plan=lunchNow(Utilities.parseDate(week,CONFIG.TIMEZONE,'yyyy/MM/dd'));
+    const effective=lunchWithTeacher(orders,people);
+    const keys=[...new Set([...effective.people,...Object.keys(orders)])];
+    history.push({week,meal:plan.meal,rows:keys.map(key=>{
+      const row=effective.rows[key];
+      return {key,choice:row?.choice||'',paid:!!row?.paid,time:row?.time||'',auto:!!row?.auto};
+    })});
+  }
+  return {ok:true,history,since};
+}
+function getFeatureNotes(who) {
+  if(!who.teacher)throw new Error('只有導師可以查看修改備忘');
+  const sh=getSS().getSheetByName('修改備忘');
+  const rows=!sh || sh.getLastRow()<2 ? [] : sh.getRange(2,1,sh.getLastRow()-1,5).getValues();
+  return {ok:true,notes:rows.filter(r=>r[0] && r[3]!=='已刪除').map(r=>({id:String(r[0]),created:timeOf(r[1]),text:String(r[2]),done:r[3]==='已完成',version:timeOf(r[4])})).sort((a,b)=>b.created-a.created)};
+}
+function saveFeatureNote(who,req) {
+  if(!who.teacher)throw new Error('只有導師可以編輯修改備忘');
+  const text=String(req.text||'').trim();
+  if(!text || text.length>2000)throw new Error('備忘請輸入 1～2000 個字');
+  withLock(()=>{
+    const sh=getSheet('修改備忘',['編號','建立時間','內容','狀態','更新時間']);
+    const rows=sh.getLastRow()>1?sh.getRange(2,1,sh.getLastRow()-1,5).getValues():[];
+    const id=String(req.id||'').slice(0,80),index=rows.findIndex(r=>String(r[0])===id);
+    const status=req.removed===true?'已刪除':req.done===true?'已完成':'待修改',now=new Date();
+    if(index>=0){
+      if(Number(req.version)!==timeOf(rows[index][4]))throw new Error('備忘已在其他裝置更新，請重新開啟後再修改');
+      sh.getRange(index+2,3,1,3).setValues([[text,status,now]]);
+    }else{
+      if(req.version)throw new Error('找不到這則備忘');
+      sh.appendRow([id||Utilities.getUuid(),now,text,status,now]);
+    }
+  });
+  return getFeatureNotes(who);
 }
 function setLunchRecipient(who, key) {
   const me = who.teacher ? CONFIG.TEACHER_NAME : who.key;
@@ -3447,7 +3495,9 @@ function cleanLeaves(date) {
     (out[x.key] = out[x.key] || []).push(x.type + ' ' + when);
     if (periods.includes(6)) (cleaning[x.key] = cleaning[x.key] || []).push(x.type + ' ' + when);
   });
-  return { ok: true, date: d, leaves: out, cleaningLeaves: cleaning, donations: lunchDonationsForDay(d,records,lunchOrdersForDay(d)), cleaningWindow: '14:00～15:00' };
+  const hm=Number(Utilities.formatDate(new Date(),CONFIG.TIMEZONE,'HHmm'));
+  const showDonations=d===ymd(new Date()) && hm>=1000 && hm<1300 && records.some(x=>!ignored.has(x.key) && x.status!=='已取消' && x.type!=='曠課' && leavePeriodsOn(x,d).includes(4));
+  return {ok:true,date:d,leaves:out,cleaningLeaves:cleaning,donations:showDonations?lunchDonationsForDay(d,records,lunchOrdersForDay(d)):[],cleaningWindow:'14:00～15:00'};
 }
 
 // ── ⚔️ 擂台賽：同學互相挑戰（英文單字／日文五十音）；雙方接受後同時開始，同一組題目、每題 5 秒，

@@ -840,3 +840,44 @@ test('image-only announcements stay visible and image reads require a visible po
  assert.throws(()=>t.c.boardImageBlob('data:image/svg+xml;base64,QQ=='),/格式/);
  assert.throws(()=>t.c.boardImageBlob('data:image/png;base64,'+'A'.repeat(14000004)),/10 MB/);
 });
+
+
+test('teacher bulk leave supports every leave type and overlapping batches write no partial records',()=>{
+ const t=setup(),row={keys:['student','helper'],type:'病假',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:2};
+ t.c.addLeave({teacher:true},row);
+ assert.equal(t.c.leaveRows().length,2);
+ assert.equal(new Set(t.c.leaveRows().map(x=>x.key)).size,2);
+ assert.throws(()=>t.c.addLeave({teacher:true},{...row,keys:['cadre','student']}),/已有請假/);
+ assert.equal(t.c.leaveRows().length,2);
+ assert.equal(t.c.leaveRows().some(x=>x.key==='cadre'),false);
+});
+
+test('lunch history covers the last three retained registration weeks and preserves recorded payment',()=>{
+ const t=setup('2026-12-24T00:00:00Z');
+ t.c.lunchRows=week=>({student:{choice:'要',paid:week==='2026/12/14',time:'12:00'},helper:{choice:'不要'}});
+ const result=t.c.getLunchHistory({teacher:true});
+ assert.deepEqual(Array.from(result.history,x=>x.week),['2026/12/14','2026/12/07','2026/11/30']);
+ assert.equal(result.history[0].rows.find(x=>x.key==='student').paid,true);
+ assert.equal(result.history[1].rows.find(x=>x.key==='student').paid,false);
+ assert.throws(()=>t.c.getLunchHistory({role:'G'}),/班級帳號/);
+});
+
+test('teacher feature notes persist across reads and reject stale or unauthorized edits',()=>{
+ const t=setup(),teacher={teacher:true};
+ assert.throws(()=>t.c.saveFeatureNote({key:'student'},{text:'x'}),/只有導師/);
+ let result=t.c.saveFeatureNote(teacher,{id:'note',text:'需要修改'});
+ assert.equal(result.notes[0].text,'需要修改');
+ const version=result.notes[0].version;
+ t.setTime('2026-10-23T08:01:00Z');
+ result=t.c.saveFeatureNote(teacher,{id:'note',text:'已修改',done:true,version});
+ assert.equal(result.notes.length,1);assert.equal(result.notes[0].done,true);
+ assert.throws(()=>t.c.saveFeatureNote(teacher,{id:'note',text:'舊裝置的內容',version}),/其他裝置更新/);
+ assert.equal(t.c.getFeatureNotes(teacher).notes[0].text,'已修改');
+});
+
+test('cleaning checks skip lunch schedule reads outside the reminder window and on historical dates',()=>{
+ const t=setup('2026-12-24T06:00:00Z');
+ let calls=0;t.c.lunchOrdersForDay=()=>{calls++;return [];};
+ t.c.cleanLeaves('2026/12/24');t.c.cleanLeaves('2026/12/23');
+ assert.equal(calls,0);
+});

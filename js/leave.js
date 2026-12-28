@@ -91,9 +91,8 @@
     let first = new Date((d || today()).replace(/\//g, '-') + 'T12:00');
     while (first.getDay() === 0 || first.getDay() === 6) first.setDate(first.getDate()+1);
     const day = A.fmtDate(first).replace(/\//g, '-');
-    const who = isT() ? `<label class="lv-f" id="${pre}One"${lvType === '公假' ? ' hidden' : ''}><span>同學</span><select id="${pre}Key"><option value="">— 選擇同學 —</option>${A.students().slice().sort(byKey).map(k => `<option value="${esc(k)}">${esc(k)}</option>`).join('')}</select></label>
-      <div class="lv-f lv-multi" id="${pre}Multi"${lvType === '公假' ? '' : ' hidden'}><span>同學（公假可以一次選很多位）<b id="${pre}MultiN"></b></span>
-        <div class="lv-pick">${A.students().slice().sort(byKey).map(k => `<label><input type="checkbox" value="${esc(k)}" data-lvm="${pre}"> ${esc(nm(k))}</label>`).join('')}</div></div>` : '';
+    const who = isT() ? `<div class="lv-f lv-multi" id="${pre}Multi"><span>同學（可一次勾選多位）<b id="${pre}MultiN"></b></span>
+      <div class="lv-pick">${A.students().slice().sort(byKey).map(k=>`<label><input type="checkbox" value="${esc(k)}" data-lvm="${pre}"> ${esc(nm(k))}</label>`).join('')}</div></div>` : '';
     return `<div class="lv-types">${TYPES.map(t => `<button type="button" data-lv="type" data-pre="${pre}" data-v="${t}" aria-pressed="${t === lvType}">${t}</button>`).join('')}</div>
       ${who}
       ${isT() ? `<label class="lv-parent-contact"><input type="checkbox" id="${pre}ParentContact"> <span>家長已聯繫</span></label>` : ''}
@@ -307,7 +306,7 @@
   function addOn(d) {
     if (!schoolDay(d)) return toast(weekdayMessage);
     zoom = null; addD = d; paintZoom();
-    setTimeout(() => (isT() && lvType !== '公假' ? $('#popKey') : null)?.focus(), 50);
+    setTimeout(() => document.querySelector('[data-lvm=pop]')?.focus(), 50);
   }
   function dayGroups(d) {
     const groups=new Map();
@@ -509,7 +508,6 @@
     if (act === 'type') {
       lvType = b.dataset.v; b.parentElement.querySelectorAll('button').forEach(y => y.setAttribute('aria-pressed', y === b));
       const pre = b.dataset.pre || 'lv';
-      if ($(`#${pre}One`)) { $(`#${pre}One`).hidden = lvType === '公假'; $(`#${pre}Multi`).hidden = lvType !== '公假'; }   // 公假：可以一次選很多位同學
       return;
     }
     if (act === 'view') { view = b.dataset.v; render(); return; }
@@ -530,8 +528,7 @@
       const row = { type: lvType, from: f('From').value.replace(/-/g, '/'), fromP: Number(f('FromP').value), to: f('To').value.replace(/-/g, '/'), toP: Number(f('ToP').value), note: f('Note').value.trim() };
       if (!applyPeriodSelection(row,pre)) return;
       if (isT()) row.parentContact = !!f('ParentContact')?.checked;
-      if (isT() && lvType === '公假') { row.keys = [...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c => c.value); if (!row.keys.length) return toast('請勾選同學'); }
-      else if (isT()) { row.key = f('Key').value; if (!row.key) return toast('請選擇同學'); }
+      if (isT()) { row.keys = [...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c => c.value); if (!row.keys.length) return toast('請勾選同學'); }
       if (!row.type) return toast('請選擇假別');
     if (!row.from || !row.to) return toast('請選擇日期');
     if (!schoolDay(row.from) || !schoolDay(row.to)) return toast(weekdayMessage);
@@ -542,7 +539,7 @@
       if (prev && !await warn(prev, '送出這次的請假登記前，先看一下：', '我知道了，繼續登記', true)) return;
       if (!await A.ask(`送出請假登記？\n${text}`, '送出')) return;
       b.disabled = true;
-      try { L = await A.api('addLeave', { row }); toast(row.keys ? `✓ 已幫 ${row.keys.length} 位同學登記公假，也通知他們了` : isT() ? '✓ 已幫同學登記，也通知他了' : row.type === '公假' ? '✓ 已登記，記得完成公差單簽核（照片選填）' : '✓ 已登記，請完成簽核並拍照上傳假卡'); } catch (err) { toast(err.message); b.disabled = false; return; }
+      try { L = await A.api('addLeave', { row }); toast(row.keys ? `✓ 已幫 ${row.keys.length} 位同學登記${row.type}，也通知他們了` : isT() ? '✓ 已幫同學登記，也通知他了' : row.type === '公假' ? '✓ 已登記，記得完成公差單簽核（照片選填）' : '✓ 已登記，請完成簽核並拍照上傳假卡'); } catch (err) { toast(err.message); b.disabled = false; return; }
       A.loadLeaves?.(null,true);
       if (pre === 'pop') { addD = null; document.body.style.overflow = ''; }
       render(); return;

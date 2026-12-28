@@ -41,7 +41,7 @@
     list.forEach(t => { st[t] = 'wait'; });
     done = 0; total = list.length;
     paint();
-    await wait(2500);                                  // 先讓畫面、目前的分頁載好
+    await wait(800);                                  // 先讓畫面、目前的分頁載好
     for (const t of list) {
       if (id !== runId || !on) return;
       await whileHidden(id);
@@ -54,7 +54,7 @@
         if (id !== runId) return;
       }
       st[t] = 'done'; done++; paint();
-      await wait(500);                                 // 一個一個來，不要一次塞爆網路
+      await wait(150);                                 // 一個一個來，不要一次塞爆網路
     }
   }
 
