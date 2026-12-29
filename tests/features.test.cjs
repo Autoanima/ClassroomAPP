@@ -881,3 +881,38 @@ test('cleaning checks skip lunch schedule reads outside the reminder window and 
  t.c.cleanLeaves('2026/12/24');t.c.cleanLeaves('2026/12/23');
  assert.equal(calls,0);
 });
+
+
+test('one batch accepts different students, leave types, dates and exact periods',()=>{
+ const t=setup(),teacher={teacher:true},day='2026/10/23';
+ const batch=[
+  {key:'student',type:'病假',from:day,to:day,fromP:1,toP:2,parentContact:true},
+  {key:'helper',type:'事假',from:day,to:day,fromP:5,toP:7},
+  {key:'student',type:'公假',from:'2026/10/26',to:'2026/10/26',periods:[1,5],fromP:1,toP:5}
+ ];
+ t.c.addLeave(teacher,{batch,batchId:'mixed-batch'});
+ const rows=t.c.leaveRows();assert.equal(rows.length,3);
+ assert.equal(rows[0].type,'病假');assert.equal(rows[0].fromP,1);assert.equal(rows[0].toP,2);
+ assert.equal(rows[1].key,'helper');assert.equal(rows[1].type,'事假');assert.equal(rows[1].fromP,5);
+ assert.deepEqual(Array.from(rows[2].periods),[1,5]);assert.equal(rows[2].from,'2026/10/26');
+ assert.equal(t.eval("controlRead('LEAVE_PARENT:'+leaveRows()[0].id,{}).contacted"),true);
+ assert.equal(t.eval("controlRead('LEAVE_PARENT:'+leaveRows()[1].id,{}).contacted"),undefined);
+ const mails=t.mails.length;
+ t.c.addLeave(teacher,{batch,batchId:'mixed-batch'});
+ assert.equal(t.c.leaveRows().length,3);assert.equal(t.mails.length,mails);
+ assert.throws(()=>t.c.addLeave({key:'student'},{batch}),/只有導師/);
+});
+
+test('overlap inside a staged batch is rejected before any row is written',()=>{
+ const t=setup(),row={key:'student',type:'事假',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:3};
+ assert.throws(()=>t.c.addLeave({teacher:true},{batch:[row,{...row,type:'病假',fromP:3,toP:4}]}),/第 2 筆.*已有/);
+ assert.equal(t.c.leaveRows().length,0);
+ assert.equal(t.mails.length,0);
+});
+
+test('same-day matching pending leave merges within one staged batch without filling gaps',()=>{
+ const t=setup(),row={key:'student',type:'病假',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:1};
+ t.c.addLeave({teacher:true},{batch:[row,{...row,fromP:5,toP:7}]});
+ assert.equal(t.c.leaveRows().length,1);
+ assert.deepEqual(Array.from(t.c.leaveRows()[0].periods),[1,5,6,7]);
+});

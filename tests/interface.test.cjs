@@ -284,3 +284,15 @@ test('concurrent identical reads share one request, mutations stay distinct, and
  const w1=c.api('addLeave',{}),w2=c.api('addLeave',{});
  assert.equal(calls.length,5);calls[3].resolve({ok:true});calls[4].resolve({ok:true});await Promise.all([w1,w2]);
 });
+
+
+test('staged leave conflict detection respects gaps, different people and cross-day boundaries',()=>{
+ const s=read('leave.js'),app=read('app.js'),c=vm.createContext({A:{fmtDate:d=>d.toISOString().slice(0,10).replaceAll('-','/')}});
+ vm.runInContext(app.slice(app.indexOf('  function leavePeriodsOn('),app.indexOf('  // ── 今天請假的同學'))+';A.leavePeriodsOn=leavePeriodsOn;',c);
+ vm.runInContext(s.slice(s.indexOf('  function stagedOverlap('),s.indexOf('  // pre：欄位')),c);
+ const row={key:'student',from:'2026/10/23',to:'2026/10/23',fromP:1,toP:7,periods:[1,5,7]};
+ assert.equal(c.stagedOverlap(row,{...row,periods:[6]}),false);
+ assert.equal(c.stagedOverlap(row,{...row,periods:[5]}),true);
+ assert.equal(c.stagedOverlap(row,{...row,key:'helper'}),false);
+ assert.equal(c.stagedOverlap({...row,to:'2026/10/26',periods:null,toP:2},{...row,from:'2026/10/26',to:'2026/10/26',periods:[2]}),true);
+});

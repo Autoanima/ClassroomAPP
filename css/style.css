@@ -2690,3 +2690,12 @@ table.pb tfoot td { border-bottom: 0; font-weight: 700; }
 .feature-note-row button { white-space:pre-wrap; overflow-wrap:anywhere; }
 .lunch-history-list { display:grid; gap:10px; }
 .lunch-history-list details { border-top:1px solid var(--line); padding-top:12px; }
+.lv-batch { margin-top:16px; border:1px solid var(--line); border-radius:12px; padding:12px; }
+.lv-batch h3 { margin:0 0 10px; }
+.lv-batch-row { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding:12px 0; border-top:1px solid var(--line); }
+.lv-batch-row > div:first-child { min-width:0; overflow-wrap:anywhere; }
+.lv-batch-row span, .lv-batch-row small { display:block; margin-top:4px; }
+.lv-batch-row small { color:var(--muted); }
+.lv-batch-actions { display:flex; gap:12px; flex-shrink:0; }
+.lv-batch > .btn { width:100%; margin-top:10px; }
+@media(max-width:420px) { .lv-batch-row { flex-direction:column; gap:8px; } }

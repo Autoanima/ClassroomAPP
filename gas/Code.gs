@@ -4426,36 +4426,59 @@ function setLeaveParentContact(who, id, contacted) {
   return getLeave(who);
 }
 function addLeave(who, r) {
-  const keys = who.teacher && Array.isArray(r.keys) && r.keys.length ? [...new Set(r.keys.map(String))] : [who.teacher ? String(r.key || '') : who.key];
-  const students = getStudents().students;
-  const entries = keys.map(key => prepareLeave(key, r, students));
-  withLock(() => {
-    const records = leaveRows();
-    entries.forEach(entry => assertLeaveAvailable(records, entry));
-    const sheet = leaveSheet(), now = new Date(), by = who.teacher ? CONFIG.TEACHER_NAME : who.key;
-    entries.forEach(x => {
-      // 同日、同假別且尚未繳卡的登記合為一筆，保留原登記與逾期起算時間。
-      const previous = records.find(y=>y.key===x.key && y.type===x.type && y.from===x.from && y.to===x.to && x.from===x.to && ['已登記','退回'].includes(y.status) && !y.cardT && !y.cards.length);
-      let id;
-      if (previous) {
-        const periods = [...new Set([...leavePeriodsOn(previous,x.from),...leavePeriodsOn(x,x.from)])].sort((a,b)=>a-b);
-        id = previous.id;
-        sheet.getRange(previous.row,6).setValue(periods[0]);
-        sheet.getRange(previous.row,8).setValue(periods[periods.length-1]);
-        sheet.getRange(previous.row,17).setValue(JSON.stringify(periods));
-        sheet.getRange(previous.row,14).setValue(now);
-        if (x.note && x.note!==previous.note) sheet.getRange(previous.row,9).setValue([previous.note,x.note].filter(Boolean).join('；').slice(0,200));
-      } else {
-        id = Utilities.getUuid().slice(0,8);
-        sheet.appendRow([id, now, x.key, x.type, x.from, x.fromP, x.to, x.toP, x.note, '已登記', '', '', by, now, '', '', x.periods ? JSON.stringify(x.periods) : '']);
-      }
-      if (who.teacher && r.parentContact === true) {
-        controlSave('LEAVE_PARENT:' + id, { contacted: true, by, time: Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyy/MM/dd HH:mm') });
-        controlAudit(who, '家長聯繫狀態', id, '新增請假：家長已聯繫');
-      }
+  if(r.batch!==undefined && !who.teacher)throw new Error('只有導師可以批次登記不同同學的請假');
+  const input=r.batch===undefined?[r]:r.batch;
+  if(!Array.isArray(input) || !input.length)throw new Error('請先加入待送出的請假紀錄');
+  const students=getStudents().students;
+  const entries=input.flatMap((item,index)=>{
+    const keys=who.teacher && Array.isArray(item.keys) && item.keys.length?[...new Set(item.keys.map(String))]:[who.teacher?String(item.key||''):who.key];
+    return keys.map(key=>{
+      try{return {...prepareLeave(key,item,students),parentContact:who.teacher && item.parentContact===true};}
+      catch(error){throw new Error('第 '+(index+1)+' 筆 '+key+'：'+error.message);}
     });
   });
-  entries.forEach(entry => notifyNewLeave(who, entry));
+  const batchId=who.teacher && typeof r.batchId==='string' && /^[\w-]{1,80}$/.test(r.batchId)?r.batchId:'';
+  let repeated=false;
+  withLock(()=>{
+    const completed=controlRead('LEAVE_BATCH_DONE',[]).filter(x=>x.t>Date.now()-30*864e5);
+    if(batchId && completed.some(x=>x.id===batchId)){repeated=true;return;}
+    const records=leaveRows(), checked=records.slice();
+    entries.forEach((entry,index)=>{
+      try{assertLeaveAvailable(checked,entry);}
+      catch(error){throw new Error('第 '+(index+1)+' 筆 '+entry.key+'：'+error.message);}
+      checked.push({...entry,id:'pending-'+index,status:'已登記'});
+    });
+    const sheet=leaveSheet(),now=new Date(),by=who.teacher?CONFIG.TEACHER_NAME:who.key;
+    const original=sheet.getLastRow()>1?sheet.getRange(2,1,sheet.getLastRow()-1,HEAD_LEAVE.length).getValues():[];
+    const planned=original.map(row=>row.slice()), contacts=new Set();
+    let first=planned.length;
+    entries.forEach(x=>{
+      const previous=records.find(y=>y.key===x.key && y.type===x.type && y.from===x.from && y.to===x.to && x.from===x.to && ['已登記','退回'].includes(y.status) && !y.cardT && !y.cards.length);
+      let id;
+      if(previous){
+        const periods=[...new Set([...leavePeriodsOn(previous,x.from),...leavePeriodsOn(x,x.from)])].sort((a,b)=>a-b);
+        const row=planned[previous.row-2];
+        id=previous.id;
+        row[5]=periods[0];row[7]=periods[periods.length-1];row[16]=JSON.stringify(periods);row[13]=now;
+        if(x.note && x.note!==previous.note)row[8]=[previous.note,x.note].filter(Boolean).join('；').slice(0,200);
+        Object.assign(previous,{periods,fromP:row[5],toP:row[7],note:row[8]});
+        first=Math.min(first,previous.row-2);
+      }else{
+        id=Utilities.getUuid().slice(0,8);
+        planned.push([id,now,x.key,x.type,x.from,x.fromP,x.to,x.toP,x.note,'已登記','','',by,now,'','',x.periods?JSON.stringify(x.periods):'']);
+        records.push({...x,id,row:planned.length+1,status:'已登記',cardT:0,cards:[]});
+      }
+      if(x.parentContact)contacts.add(id);
+    });
+    // 驗證完成後一次寫入，同批內重疊的紀錄會在寫入前擋下。
+    sheet.getRange(first+2,1,planned.length-first,HEAD_LEAVE.length).setValues(planned.slice(first));
+    if(batchId)controlSave('LEAVE_BATCH_DONE',completed.concat({id:batchId,t:Date.now()}));
+    contacts.forEach(id=>{
+      controlSave('LEAVE_PARENT:'+id,{contacted:true,by,time:Utilities.formatDate(now,CONFIG.TIMEZONE,'yyyy/MM/dd HH:mm')});
+      controlAudit(who,'家長聯繫狀態',id,'新增請假：家長已聯繫');
+    });
+  });
+  if(!repeated)entries.forEach(entry=>notifyNewLeave(who,entry));
   return getLeave(who);
 }
 

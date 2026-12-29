@@ -85,6 +85,39 @@
       : `<div class="lv-rules-text">${txt ? esc(txt).replace(/\n/g, '<br>') : '<span class="muted">（導師還沒填寫請假規則）</span>'}</div>${isT() ? '<button type="button" class="link-btn" data-lv="rulesEdit">✏️ 編輯請假規則</button>' : ''}`;
     return `<details class="panel lv-rules"${rulesEdit ? ' open' : ''}><summary><b>📜 請假規則</b></summary>${body}</details>`;
   }
+  const batchKey='indoor.leave.batch'+(A.TEST?'.test':'');
+  let batchDraft=store.get(batchKey,{rows:[],id:''}), editingBatch=null, batchBusy=false;
+  function saveBatch() { batchDraft.id=crypto.randomUUID();store.set(batchKey,batchDraft); }
+  function batchHtml(pre) {
+    return `<section class="lv-batch" data-batch-host="${pre}"><h3>待送出（${batchDraft.rows.length} 筆）</h3>
+      ${batchDraft.rows.map((row,index)=>`<div class="lv-batch-row"><div><b>${esc(nm(row.key))}</b><span>${esc(row.type)}・${esc(when(row))}</span>${row.parentContact?'<small>家長已聯繫</small>':''}${row.note?`<small>${esc(row.note)}</small>`:''}</div><div class="lv-batch-actions"><button type="button" class="link-btn" data-lv="batchEdit" data-index="${index}" data-pre="${pre}">編輯</button><button type="button" class="link-btn" data-lv="batchRemove" data-index="${index}">移除</button></div></div>`).join('')||'<p class="muted small">設定好這一筆後按「加入待送出清單」，再設定下一位同學。</p>'}
+      <button type="button" class="btn btn--primary" data-lv="batchSend"${!batchDraft.rows.length || batchBusy?' disabled':''}>一次送出（${batchDraft.rows.length} 筆）</button></section>`;
+  }
+  function paintBatch() {
+    document.querySelectorAll('[data-batch-host]').forEach(el=>{el.outerHTML=batchHtml(el.dataset.batchHost);});
+    document.querySelectorAll('[data-lv="stage"]').forEach(b=>{b.textContent=editingBatch===null?'加入待送出清單':'更新這一筆';});
+  }
+  function readForm(pre) {
+    const f=id=>$(`#${pre}${id}`);
+    const row={type:lvType,from:f('From').value.replace(/-/g,'/'),fromP:Number(f('FromP').value),to:f('To').value.replace(/-/g,'/'),toP:Number(f('ToP').value),note:f('Note').value.trim()};
+    if(!applyPeriodSelection(row,pre))return null;
+    if(!row.from || !row.to){toast('請選擇日期');return null;}
+    if(!schoolDay(row.from)||!schoolDay(row.to)){toast(weekdayMessage);return null;}
+    if(row.to<row.from || (row.to===row.from && row.toP<row.fromP)){toast('結束的時間要在開始之後');return null;}
+    row.parentContact=!!f('ParentContact')?.checked;
+    return row;
+  }
+  function stagedOverlap(left,right) {
+    if(left.key!==right.key)return false;
+    const last=left.to<right.to?left.to:right.to;
+    const first=left.from>right.from?left.from:right.from;
+    for(let day=first;day<=last;){
+      const taken=new Set(A.leavePeriodsOn(left,day));
+      if(A.leavePeriodsOn(right,day).some(p=>taken.has(p)))return true;
+      const date=new Date(day.replace(/\//g,'-')+'T12:00');date.setDate(date.getDate()+1);day=A.fmtDate(date);
+    }
+    return false;
+  }
   // pre：欄位 id 的開頭（頁面上的是 lv，浮動視窗的是 pop）；d：預設的日期（起訖都是這一天）
   function formBody(pre, d) {
     const pOpt = sel => PERIODS.map(p => `<option value="${p}"${p === sel ? ' selected' : ''}>${pName(p)}</option>`).join('');
@@ -106,7 +139,7 @@
       </div>
       <label class="lv-f"><span>說明（可不填）</span><input type="text" id="${pre}Note" maxlength="200" placeholder="例如：看醫生、家裡有事"></label>
       <p class="muted small">假卡流程：家長簽名 → 導師簽名 → 教官室（特殊情形再送學務處、校長室）。全部簽完後，按「📷 學生上傳假卡」。<br><b>公假</b>：填寫公差單 → 導師簽名 → 教官簽名，完成後由導師確認；公差單照片可以選擇上傳（選填）。</p>
-      <div class="actions"><button type="button" class="btn btn--primary wide" data-lv="add" data-pre="${pre}">送出請假登記</button></div>`;
+      <div class="actions"><button type="button" class="btn btn--primary wide" data-lv="${isT()?'stage':'add'}" data-pre="${pre}">${isT()?'加入待送出清單':'送出請假登記'}</button></div>${isT()?batchHtml(pre):''}`;
   }
   function periodPicker(pre, selected=null) {
     return `<fieldset class="lv-period-picker" data-period-picker="${pre}"><legend>選擇方式</legend>
@@ -305,7 +338,7 @@
   // 從行事曆登記：打開「幫同學登記請假／我要請假」，起訖日期都預設那一天
   function addOn(d) {
     if (!schoolDay(d)) return toast(weekdayMessage);
-    zoom = null; addD = d; paintZoom();
+    editingBatch=null;zoom = null; addD = d; paintZoom();
     setTimeout(() => document.querySelector('[data-lvm=pop]')?.focus(), 50);
   }
   function dayGroups(d) {
@@ -500,7 +533,7 @@
       render(); return;
     }
     if (act === 'calAdd') { e.stopPropagation(); return addOn(b.dataset.d); }
-    if (act === 'addClose') { addD = null; paintZoom(); return; }
+    if (act === 'addClose') { editingBatch=null;addD = null; paintZoom(); return; }
     if (act === 'calDay') { zoom = { d: b.dataset.d, id: null, pop: true }; paintZoom(); zoom.pop = false; return; }
     if (act === 'zoomClose') { zoom = null; paintZoom(); return; }
     if (act === 'zoomBack') { zoom.id = null; paintZoom(); return; }
@@ -522,6 +555,53 @@
       b.disabled = true;
       try { L = await A.api('setLeaveRules', { text: $('#lvRules').value }); rulesEdit = false; toast('✓ 已儲存請假規則'); } catch (err) { toast(err.message); b.disabled = false; return; }
       render(); return;
+    }
+    if(['stage','batchEdit','batchRemove','batchSend'].includes(act)){
+      if(!isT() || batchBusy)return;
+      const pre=b.dataset.pre||'lv';
+      if(act==='stage'){
+        const row=readForm(pre);if(!row)return;
+        const keys=[...document.querySelectorAll(`[data-lvm="${pre}"]:checked`)].map(c=>c.value);
+        if(!keys.length)return toast('請勾選同學');
+        const proposed=keys.map(key=>({...row,key}));
+        const rest=batchDraft.rows.filter((_,index)=>index!==editingBatch);
+        if(proposed.some(row=>rest.some(old=>stagedOverlap(row,old))))return toast('待送出清單已有同一位同學的重疊節次，請先編輯該筆');
+        if(editingBatch===null)batchDraft.rows.push(...proposed);
+        else batchDraft.rows.splice(editingBatch,1,...proposed);
+        editingBatch=null;saveBatch();
+        document.querySelectorAll(`[data-lvm="${pre}"]`).forEach(c=>{c.checked=false;});
+        $(`#${pre}MultiN`).textContent='';
+        paintBatch();return;
+      }
+      if(act==='batchRemove'){
+        batchDraft.rows.splice(Number(b.dataset.index),1);editingBatch=null;saveBatch();paintBatch();return;
+      }
+      if(act==='batchEdit'){
+        editingBatch=Number(b.dataset.index);const row=batchDraft.rows[editingBatch];if(!row)return;
+        lvType=row.type;
+        document.querySelectorAll(`[data-lv="type"][data-pre="${pre}"]`).forEach(el=>el.setAttribute('aria-pressed',String(el.dataset.v===row.type)));
+        document.querySelectorAll(`[data-lvm="${pre}"]`).forEach(el=>{el.checked=el.value===row.key;});
+        const f=id=>$(`#${pre}${id}`);
+        f('MultiN').textContent='已選 1 位';
+        f('From').value=row.from.replace(/\//g,'-');f('To').min=f('From').value;f('To').value=row.to.replace(/\//g,'-');
+        f('FromP').value=String(row.fromP);f('ToP').value=String(row.toP);f('Note').value=row.note||'';f('ParentContact').checked=!!row.parentContact;
+        document.querySelector(`input[name="${pre}PeriodMode"][value="${row.periods?'pick':'range'}"]`).checked=true;
+        document.querySelectorAll(`[data-period="${pre}"]`).forEach(el=>{el.checked=!!row.periods?.includes(Number(el.value));});
+        syncPeriodPicker(pre);paintBatch();f('From').scrollIntoView({block:'nearest',behavior:'smooth'});return;
+      }
+      if(editingBatch!==null)return toast('請先按「更新這一筆」，再送出整份清單');
+      if(!batchDraft.rows.length)return toast('請先加入請假紀錄');
+      const submitted=batchDraft.rows.map(row=>({...row}));
+      const text=submitted.map(row=>`${nm(row.key)}｜${row.type}｜${when(row)}`).join('\n');
+      if(!await A.ask(`一次送出 ${submitted.length} 筆請假登記？\n${text}`,'全部送出'))return;
+      batchBusy=true;paintBatch();
+      try{
+        L=await A.api('addLeave',{row:{batch:submitted,batchId:batchDraft.id}});
+        batchDraft={rows:[],id:''};store.set(batchKey,batchDraft);
+        addD=null;document.body.style.overflow='';A.loadLeaves?.(null,true);render();toast(`已送出 ${submitted.length} 筆請假登記`);
+      }catch(error){toast(error.message);}
+      finally{batchBusy=false;paintBatch();}
+      return;
     }
     if (act === 'add') {
       const pre = b.dataset.pre || 'lv', f = id => $(`#${pre}${id}`);
@@ -621,17 +701,21 @@
       x.parentContact = { contacted: p.contacted === true, by: me, time };
     }
     if (action === 'addLeave') {
-      const r=p.row;
-      if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage);
-      const keys=A.isTeacher() && r.keys ? r.keys : [A.isTeacher()?r.key:me];
-      const clashes=(key)=>all.some(x=>x.key===key && x.status!=='已取消' && A.leavePeriodsOn(x,r.from).some(p=>A.leavePeriodsOn(r,r.from).includes(p)));
-      if(keys.some(clashes))throw new Error('這位同學在所選日期與節次已有請假或曠課紀錄');
-      keys.forEach((key,i)=>{
+      const input=p.row.batch||[p.row];
+      if(p.row.batch && !A.isTeacher())throw new Error('只有導師可以批次登記');
+      const proposed=input.flatMap(r=>{
+        if(!schoolDay(r.from)||!schoolDay(r.to))throw new Error(weekdayMessage);
+        return (A.isTeacher() && r.keys?r.keys:[A.isTeacher()?r.key:me]).map(key=>({...r,key}));
+      });
+      const checked=all.filter(x=>x.status!=='已取消').slice();
+      proposed.forEach(row=>{if(checked.some(x=>stagedOverlap(x,row)))throw new Error('所選日期與節次已有請假或曠課紀錄');checked.push(row);});
+      proposed.forEach((r,i)=>{
+        const key=r.key;
         const old=all.find(x=>x.key===key && x.type===r.type && x.from===r.from && x.to===r.to && r.from===r.to && ['已登記','退回'].includes(x.status) && !x.cardT && !x.cards.length);
         if(old){
           old.periods=[...new Set([...A.leavePeriodsOn(old,r.from),...A.leavePeriodsOn(r,r.from)])].sort((a,b)=>a-b);
           old.fromP=old.periods[0];old.toP=old.periods[old.periods.length-1];
-        }else all.push({id:'lv'+Date.now()+i,time,t:Date.now(),cardT:0,key,...r,status:'已登記',cards:[],reply:'',by:me,parentContact:{contacted:A.isTeacher() && r.parentContact===true,by:me,time}});
+        }else all.push({...r,id:'lv'+Date.now()+i,time,t:Date.now(),cardT:0,key,status:'已登記',cards:[],reply:'',by:me,parentContact:{contacted:A.isTeacher() && r.parentContact===true,by:me,time}});
       });
     }
     if (action === 'leaveCard') { const x = find(p.id), cid = 'c' + Date.now(); store.set(CK, { ...store.get(CK, {}), [cid]: p.data }); x.cards.push(cid); x.status = '已上傳假卡'; x.cardT ||= Date.now(); }
