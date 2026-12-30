@@ -2,8 +2,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),vm=requir
 
 function resume(values,start){
   let now=1000,saved,request;
-  const task={book:'book',copy:'copy',sheet:1,name:'history',row:start,checked:true,changed:true,archived:true};
-  const state={round:'round',stage:'sheets',cursor:0,tasks:[task],expected:[],files:[]};
+  const task={book:'book',bookName:'Classroom',timezone:'Asia/Taipei',copy:'copy',sheet:1,name:'history',row:start,checked:true,changed:true,archived:true};
+  const state={round:'round',createdAt:'2026-12-30T00:00:00Z',stage:'sheets',cursor:0,tasks:[task],expected:[],files:[]};
   const props={SUPABASE_FINAL_STATE_ID:'state',SUPABASE_IMPORT_CONFIG:JSON.stringify({url:'https://example.invalid',token:'test',run:'test'}),CLASSROOM_SUPABASE_BACKUP_STATE_ID:'backup',MIGRATION_FREEZE_UNTIL:'999999'};
   class TestDate extends Date{static now(){return now;}}
   const context=vm.createContext({Date:TestDate,Logger:{log(){}},PropertiesService:{getScriptProperties:()=>({getProperty:k=>props[k],setProperty:(k,v)=>props[k]=v})},
@@ -18,13 +18,15 @@ function resume(values,start){
   return{saved,request};
 }
 
-test('final sync resumes old 250-row progress and preserves the exact remaining row range',()=>{
+test('final sync resumes old 250-row progress and preserves the exact remaining row range',async()=>{
   const values=Array.from({length:1201},(_,i)=>[i,'row-'+i]),{request,saved}=resume(values,250);
   assert.equal(request.payload.startRow,251);
   assert.deepEqual(request.payload.values,values.slice(250));
   assert.equal(saved.tasks[0].row,1201);
   assert.equal(saved.cursor,1);
   assert.ok(request.key.endsWith(':250:1201'));
+  const {validatePayload}=await import('../supabase/functions/classroom-import/validate.mjs');
+  assert.equal(validatePayload('sheet',request.payload),request.payload);
 });
 
 test('final sync bounds large Chinese payloads and saves an exact continuation point',()=>{

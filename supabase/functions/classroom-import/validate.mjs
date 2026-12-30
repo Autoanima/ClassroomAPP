@@ -6,7 +6,7 @@ export function validatePayload(kind,p){
   }else if(kind==='sheet'){
     if(!p.spreadsheetId||!p.spreadsheetName||!Number.isInteger(p.sheetId)||!p.sheetName||!p.timezone||!Number.isFinite(Date.parse(p.capturedAt)))throw Error('Invalid sheet identity');
     if(!Number.isInteger(p.startRow)||p.startRow<1||!Number.isInteger(p.totalRows)||p.totalRows<1||!Number.isInteger(p.totalColumns)||p.totalColumns<1)throw Error('Invalid sheet bounds');
-    if(!Array.isArray(p.values)||p.values.length>250||p.startRow+p.values.length-1>p.totalRows)throw Error('Invalid row count');
+    if(!Array.isArray(p.values)||p.values.length>1000||p.startRow+p.values.length-1>p.totalRows)throw Error('Invalid row count');
     for(const row of p.values){
       if(!Array.isArray(row)||row.length>p.totalColumns)throw Error('Invalid column count');
       for(const cell of row){
