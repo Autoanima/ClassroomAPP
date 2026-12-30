@@ -57,4 +57,26 @@ function uploadClassroomToSupabase() {
     }
   }
   Logger.log(JSON.stringify({stage:state.stage,sheets:state.sheet,totalSheets:backup.sheets.length,fileCursor:state.file,totalFiles:backup.files.length,uploadedFiles:state.uploadedFiles,uploadedBytes:state.uploadedBytes}));
+  return state;
+}
+
+/** Temporary migration worker removes itself on completion or repeated errors. */
+function scheduleClassroomSupabaseImport() {
+  if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='continueClassroomSupabaseImport'))
+    ScriptApp.newTrigger('continueClassroomSupabaseImport').timeBased().everyMinutes(1).create();
+  Logger.log('已啟用可續傳的私人匯入工作');
+}
+function continueClassroomSupabaseImport() {
+  const props=PropertiesService.getScriptProperties();
+  const stop=()=>ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='continueClassroomSupabaseImport').forEach(t=>ScriptApp.deleteTrigger(t));
+  try {
+    const state=uploadClassroomToSupabase();
+    props.deleteProperty('SUPABASE_IMPORT_ERRORS');
+    if(state.stage==='done')stop();
+  }catch(error){
+    const errors=Number(props.getProperty('SUPABASE_IMPORT_ERRORS')||0)+1;
+    props.setProperty('SUPABASE_IMPORT_ERRORS',String(errors));
+    if(errors>=5)stop();
+    throw error;
+  }
 }
