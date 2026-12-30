@@ -1,8 +1,10 @@
 import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createRuntime} from './runtime.mjs';
 import {BlobValue} from './platform.mjs';
+import {canonicalFileLinks,canLinkFile} from './links.mjs';
 const base=Deno.env.get('SUPABASE_URL')!,key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const endpoint=base+'/functions/v1/classroom-api';
+const googleRefreshes=new Map<string,number>();
 const sha=(text:string)=>createHash('sha256').update(text).digest('hex');
 const origins=new Set(['https://autoanima.github.io','http://127.0.0.1:8765','http://localhost:8765']);
 const cors=(req:Request)=>({'Access-Control-Allow-Origin':origins.has(req.headers.get('origin')||'')?req.headers.get('origin')!:'https://autoanima.github.io','Access-Control-Allow-Headers':'content-type,authorization,x-request-id,x-migration-run','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Vary':'Origin'});
@@ -16,6 +18,11 @@ async function storage(path:string,method='GET',body?:BodyInit,mime?:string){
   const response=await fetch(base+'/storage/v1/object/classroom-private/'+path,{method,headers:{apikey:key,Authorization:'Bearer '+key,...(mime?{'Content-Type':mime}:{}),...(method==='POST'?{'x-upsert':'true'}:{})},body});
   if(!response.ok)throw Error('Private file request failed');
   return response;
+}
+async function googlePortrait(snapshot:any,payload:any){
+  const url=snapshot.config.GOOGLE_SOURCE_URL||'https://script.google.com/macros/s/AKfycbxx3fbtNORxbXP7M0pywVkVNcDi9vKiqggLWVckq6xJlbVOTx9-btsNRDXFgmj749VLFQ/exec';
+  const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,bridgeToken:snapshot.config.TOKEN}),signal:AbortSignal.timeout(45000)});
+  const data=await response.json();if(!response.ok||!data.ok)throw Error('Google portrait import is temporarily unavailable');return data;
 }
 async function allowedPreview(req:Request){
   const run=req.headers.get('x-migration-run')||'',token=(req.headers.get('authorization')||'').replace(/^Bearer /,'');
@@ -35,7 +42,8 @@ async function fileResponse(req:Request,snapshot:any){
     const file=snapshot.files.find((f:any)=>f.id===id&&!f.trashed&&f.storage_path);
     if(!file)return new Response('Not found',{status:404});
     const response=await storage(file.storage_path);
-    return new Response(response.body,{headers:{...cors(req),'Content-Type':file.mime,'Content-Disposition':'inline; filename="'+encodeURIComponent(file.name)+'"','Cache-Control':'private,max-age=300','X-Content-Type-Options':'nosniff'}});
+    const inline=/^image\/(png|jpeg|gif|webp|bmp)$/.test(file.mime)||file.mime==='application/pdf';
+    return new Response(response.body,{headers:{...cors(req),'Content-Type':file.mime,'Content-Disposition':(inline?'inline':'attachment')+'; filename="'+encodeURIComponent(file.name)+'"','Cache-Control':'private,max-age=300','X-Content-Type-Options':'nosniff','Content-Security-Policy':"sandbox; default-src 'none'"}});
   }
   if(kind==='book'&&id===snapshot.properties.PUBLIC_RANK_ID){
     const sheets=snapshot.sheets.filter((s:any)=>s.book_id===id);
@@ -47,43 +55,92 @@ async function fileResponse(req:Request,snapshot:any){
   }
   return new Response('Not found',{status:404});
 }
-function resolveLinks(result:unknown,snapshot:any){
+function resolveLinks(result:unknown,snapshot:any,request:any){
   const expires=String(Date.now()+3600e3),secret=snapshot.properties.SESSION_SECRET;
   const make=(kind:string,id:string)=>endpoint+'?'+new URLSearchParams({kind,id,expires,sig:linkSignature(secret,kind,id,expires)});
   const rank=snapshot.properties.PUBLIC_RANK_ID;
   const string=(s:string)=>{
-    s=s.replace(/__CLASSROOM_FILE__([\w-]+)__/g,(_,id)=>secret?make('file',id):'');
+    s=s.replace(/__CLASSROOM_FILE__([\w-]+)__/g,(_,id)=>secret&&canLinkFile(id,snapshot,!request.sid)?make('file',id):'');
     s=s.replace(/__CLASSROOM_BOOK__([\w-]+)__/g,(_,id)=>id===rank&&secret?make('book',id):'https://docs.google.com/spreadsheets/d/'+encodeURIComponent(id)+'/view');
     if(rank&&secret)s=s.replaceAll('https://docs.google.com/spreadsheets/d/'+rank+'/view',make('book',rank));
     // Existing Google photo URLs remain readable during the staged migration.
     // Once copied, resolve those links through the same private file gateway.
     s=s.replace(/https:\/\/drive\.google\.com\/(?:file\/d\/([\w-]+)\/[^\s,]*|(?:open|uc)\?[^\s,]*)/g,(url,id)=>{
       if(!id){try{id=new URL(url).searchParams.get('id');}catch{return url;}}
-      return secret&&snapshot.files.some((f:any)=>f.id===id&&f.storage_path&&!f.trashed)?make('file',id):url;
+      return secret&&canLinkFile(id,snapshot,!request.sid)?make('file',id):url;
     });return s;
   };
   const walk=(v:any):any=>typeof v==='string'?string(v):Array.isArray(v)?v.map(walk):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,walk(x)])):v;
-  return walk(result);
+  return walk(canonicalFileLinks(result,endpoint,snapshot.files));
 }
-async function execute(request:any,requestId:string,fingerprint:string,preview=false){
-  const identity={now:Date.now(),uuids:[] as string[],randoms:[] as number[],newUuid:randomUUID,newRandom:Math.random};
+async function execute(request:any,requestId:string,fingerprint:string,preview=false,handler?:string){
+  const identity:any={now:Date.now(),uuids:[] as string[],randoms:[] as number[],newUuid:randomUUID,newRandom:Math.random};
+  const reads=new Set(['login','staffLogin','stuLogin','guestLogin','ping','pointsBoard','rankOrder','rankInfo','studentSnapshot','shopState','selState','stuState','investState','arenaState','cleanLeaves','boardPrefs','accImages','petImage','rideImage','giftBoxImage','checkHistory']);
+  const cacheable=!handler&&!preview&&!/^get[A-Z]/.test(request.action)&&!reads.has(request.action);
+  let cached:any;
   for(let conflict=0;conflict<5;conflict++){
+    if(cacheable){const saved=await db('app_requests?select=fingerprint,response&id=eq.'+encodeURIComponent(requestId));cached=saved[0];if(cached&&cached.fingerprint!==fingerprint)throw Error('Request identity conflict');}
     const snapshot=await rpc('classroom_snapshot');
-    const loaded={sheets:new Map(),blobs:new Map(),thumbnails:new Map(),urls:new Map()};
+    request=canonicalFileLinks(request,endpoint,snapshot.files);
+    const linked=snapshot.properties.FACE_LINK_ID||snapshot.config.FACE_FOLDER_ID||'';
+    const requested=String(request.url||''),folderMatch=requested.match(/folders\/([\w-]{10,})/)||requested.match(/[?&]id=([\w-]{10,})/)||requested.match(/^([\w-]{20,})$/);
+    identity.refreshFolderIds=request.action==='setFaceFolder'&&folderMatch?[folderMatch[1]]:request.action==='getFaces'&&linked&&Date.now()-(googleRefreshes.get(linked)||0)>5*60e3?[linked]:[];
+    const bookMatch=requested.match(/\/d\/([\w-]{20,})/)||requested.match(/^([\w-]{20,})$/);
+    identity.refreshBookIds=request.action==='setOutdoorSheet'&&bookMatch?[bookMatch[1]]:[];
+    const loaded={sheets:new Map(),beforeSheets:new Map(),blobs:new Map(),thumbnails:new Map(),urls:new Map(),newFolders:[] as any[],changedFiles:new Set<string>(),refreshedFolders:new Set<string>(),refreshedBooks:new Set<string>(),importedBooks:[] as any[],importedSheets:[] as any[],importedSheetIds:new Set<string>()};
     for(let pass=0;pass<30;pass++){
-      const runtime=createRuntime(snapshot,loaded,identity),result=runtime.run(request);
+      const runtime=createRuntime(snapshot,loaded,identity),result=runtime.run(request,cached?'__authorize':handler);
       if(runtime.pending.size){
-        await Promise.all([...runtime.pending.values()].map(async(dep:any)=>{
+        const dependencies=[...runtime.pending.values()] as any[];
+        await Promise.all(dependencies.filter(dep=>dep.kind!=='sheet'||!dependencies.some(other=>other.kind==='googleBook'&&dep.id.startsWith(other.id+':'))).map(async(dep:any)=>{
           if(dep.kind==='sheet'){
             const rows=await rpc('classroom_read_sheet',{p_id:dep.id}),grid:any[]=[];
             for(const row of rows){while(grid.length<row.row)grid.push([]);grid[row.row-1]=row.cells;}
             loaded.sheets.set(dep.id,grid);
+          }else if(dep.kind==='googleBook'){
+            const data=await googlePortrait(snapshot,{action:'_bridgeWorkbook',book:dep.id});
+            const current=snapshot.books.find((b:any)=>b.id===dep.id);if(current)Object.assign(current,data.book);else snapshot.books.push(data.book);
+            loaded.importedBooks.push(data.book);
+            for(const sheet of data.sheets){
+              const current=snapshot.sheets.find((s:any)=>s.id===sheet.id);
+              const before:any[]=[];
+              if(current){const old=await rpc('classroom_read_sheet',{p_id:sheet.id});for(const row of old){while(before.length<row.row)before.push([]);before[row.row-1]=row.cells;}}
+              loaded.beforeSheets.set(sheet.id,before);loaded.sheets.set(sheet.id,sheet.values);loaded.importedSheetIds.add(sheet.id);
+              const meta={id:sheet.id,book_id:dep.id,source_sheet_id:sheet.source_sheet_id,name:sheet.name,revision:current?.revision||0,source_rows:sheet.values.length,source_columns:sheet.values[0]?.length||1};
+              if(current)Object.assign(current,meta);else{snapshot.sheets.push(meta);loaded.importedSheets.push(meta);}
+            }
+            loaded.refreshedBooks.add(dep.id);
+          }else if(dep.kind==='googleFolder'){
+            const data=await googlePortrait(snapshot,{action:'_bridgeFaceFolder',folder:dep.id});
+            const existingFolder=snapshot.folders.find((f:any)=>f.id===dep.id);
+            if(!existingFolder){snapshot.folders.push(data.folder);loaded.newFolders.push(data.folder);}
+            const ids=new Set(data.files.map((f:any)=>f.id));
+            for(const file of snapshot.files.filter((f:any)=>f.folder_id===dep.id&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/i.test(f.id))){
+              if(!ids.has(file.id)){file.trashed=true;loaded.changedFiles.add(file.id);}
+            }
+            for(const incoming of data.files){
+              const existing=snapshot.files.find((f:any)=>f.id===incoming.id);
+              if(!existing){snapshot.files.push({...incoming,storage_path:null});loaded.changedFiles.add(incoming.id);}
+              else if(existing.trashed||Date.parse(existing.source_modified_at)!==Date.parse(incoming.source_modified_at)||existing.bytes!==incoming.bytes){
+                Object.assign(existing,incoming,{storage_path:null,thumbnail_path:null,checksum:null});loaded.changedFiles.add(existing.id);
+              }
+            }
+            loaded.refreshedFolders.add(dep.id);
           }else if(dep.kind==='blob'||dep.kind==='thumbnail'){
             const file=snapshot.files.find((f:any)=>f.id===dep.id);
-            const path=dep.kind==='thumbnail'?file?.thumbnail_path:file?.storage_path;
-            if(!path)throw Error('Referenced file has not been migrated');
-            const response=await storage(path);
-            (dep.kind==='thumbnail'?loaded.thumbnails:loaded.blobs).set(dep.id,new BlobValue(new Uint8Array(await response.arrayBuffer()),dep.kind==='thumbnail'?(file.thumbnail_mime||file.mime):file.mime,file.name));
+            let path=dep.kind==='thumbnail'?file?.thumbnail_path:file?.storage_path;
+            let bytes:Uint8Array,mime=dep.kind==='thumbnail'?(file?.thumbnail_mime||file?.mime):file?.mime;
+            if(!path){
+              if(!file?.folder_id)throw Error('Referenced file has not been migrated');
+              const data=await googlePortrait(snapshot,{action:'_bridgeFaceFile',folder:file.folder_id,file:file.id,thumbnail:dep.kind==='thumbnail'});
+              bytes=Uint8Array.from(atob(data.data),(c:string)=>c.charCodeAt(0));mime=data.mime;
+              path='linked/'+file.id+'/'+Date.parse(file.source_modified_at)+(dep.kind==='thumbnail'?'.thumb':'.image');
+              await storage(path,'POST',bytes,mime);
+              if(dep.kind==='thumbnail'){file.thumbnail_path=path;file.thumbnail_mime=mime;}
+              else{file.storage_path=path;file.checksum=createHash('sha256').update(bytes).digest('hex');}
+              loaded.changedFiles.add(file.id);
+            }else{const response=await storage(path);bytes=new Uint8Array(await response.arrayBuffer());}
+            (dep.kind==='thumbnail'?loaded.thumbnails:loaded.blobs).set(dep.id,new BlobValue(bytes,mime,file.name));
           }else if(dep.kind==='url'){
             const {url,options}=JSON.parse(dep.id),host=new URL(url).hostname;
             if(!['autoanima.github.io','query1.finance.yahoo.com','www.twse.com.tw'].includes(host))throw Error('Unapproved external data provider');
@@ -92,16 +149,24 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
           }
         }));continue;
       }
-      if(result?.ok===false||!runtime.dirty()||preview)return resolveLinks(result,{...snapshot,properties:runtime.ctx.properties,files:runtime.ctx.files});
+      if(runtime.ctx.delayMs)await new Promise(resolve=>setTimeout(resolve,runtime.ctx.delayMs));
+      if(cached)return result?.ok?resolveLinks(cached.response,snapshot,request):result;
+      if(result?.ok===false||!runtime.dirty()||preview){
+        if(!preview&&result?.ok!==false)for(const folder of loaded.refreshedFolders)googleRefreshes.set(folder,Date.now());
+        return resolveLinks(result,{...snapshot,properties:runtime.ctx.properties,files:runtime.ctx.files},request);
+      }
       for(const id of runtime.ctx.newFiles){
         const file=runtime.ctx.files.find((f:any)=>f.id===id),blob=runtime.ctx.blobs.get(id);
         file.storage_path='live/'+requestId+'/'+id;
-        await storage(file.storage_path,'POST',new Uint8Array(blob.getBytes().map((x:number)=>x&255)),file.mime);
+        const bytes=new Uint8Array(blob.getBytes().map((x:number)=>x&255));
+        await storage(file.storage_path,'POST',bytes,file.mime);file.checksum=createHash('sha256').update(bytes).digest('hex');
       }
-      const committed=await rpc('classroom_commit',{p_expected:snapshot.runtime.revision,p_request:requestId,p_fingerprint:fingerprint,p_response:result,p_changes:runtime.changes(request)});
+      const changes=runtime.changes(request);if(handler)changes.actor='system';
+      const committed=await rpc('classroom_commit',{p_expected:snapshot.runtime.revision,p_request:requestId,p_fingerprint:fingerprint,p_response:result,p_changes:changes});
       if(committed.conflict)break;
+      for(const folder of loaded.refreshedFolders)googleRefreshes.set(folder,Date.now());
       const outputSnapshot={...snapshot,properties:runtime.ctx.properties,files:runtime.ctx.files};
-      return resolveLinks(committed.response,outputSnapshot);
+      return resolveLinks(committed.response,outputSnapshot,request);
     }
   }
   throw Error('Busy transaction; retry with the same request ID');
@@ -120,9 +185,16 @@ Deno.serve(async(req:Request)=>{
     if(text.length>12*1024*1024)return new Response('Request too large',{status:413,headers:cors(req)});
     const request=JSON.parse(text);
     if(!request||typeof request.action!=='string')throw Error('Invalid action');
-    const id=req.headers.get('x-request-id')||randomUUID();
+    let handler:string|undefined;
+    if(request.action==='_systemTick'){
+      const supplied=req.headers.get('x-classroom-cron')||'';
+      if(!supplied||!snapshot.runtime.cron_token_hash||sha(supplied)!==snapshot.runtime.cron_token_hash)return new Response('Unauthorized scheduled request',{status:403});
+      if(!['dutyTickV2','weeklyCadreTick'].includes(request.handler))return new Response('Unknown job',{status:400});
+      handler=request.handler;
+    }
+    const id=req.headers.get('x-request-id')||request._requestId||randomUUID();
     if(!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid request ID');
-    const result=await execute(request,id,sha(text),!snapshot.runtime?.active);
+    const result=await execute(request,id,sha(text),!snapshot.runtime?.active,handler);
     return Response.json(result,{headers:{...cors(req),'Cache-Control':'no-store','X-Request-ID':id}});
   }catch(error){
     console.error('Classroom API request failed',error instanceof Error?error.message:'Error');

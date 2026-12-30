@@ -22,6 +22,8 @@ export function validatePayload(kind,p){
       if(!f.id||!f.name||!f.mime||!Number.isSafeInteger(f.size)||f.size<0||!Number.isFinite(Date.parse(f.modified))||ids.has(f.id))throw Error('Invalid file metadata');
       ids.add(f.id);
     }
+  }else if(kind==='finalManifest'){
+    if(!['sheetIds','bookIds','fileIds'].every(k=>Array.isArray(p[k])&&p[k].every(x=>typeof x==='string'))||p.sheetIds.length>300||p.fileIds.length>10000)throw Error('Invalid final manifest');
   }else if(kind==='file'||kind==='archive'||kind==='thumbnail'){
     if(!p.id||typeof p.data!=='string'||!p.mime)throw Error('Invalid file');
   }else throw Error('Invalid import kind');

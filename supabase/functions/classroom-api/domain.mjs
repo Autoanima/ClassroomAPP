@@ -96,29 +96,66 @@ function doGet() {
 const normPw = x => String(x || '').normalize('NFKC').replace(/\s+/g, '').toLowerCase(); // 不分大小寫、全形半形
 
 function doPost(e) {
+  try{
+    const request=JSON.parse(e.postData.contents);
+    if(['_bridgeFaceFolder','_bridgeFaceFile','_bridgeWorkbook'].includes(request.action))return json(googleFaceBridge(request));
+  }catch(error){return json({ok:false,error:String(error&&error.message||error)});}
+  const props=PropertiesService.getScriptProperties();
+  const target=props.getProperty('SUPABASE_ACTIVE_API_URL');
+  if(target){
+    try{
+      const response=UrlFetchApp.fetch(target,{method:'post',contentType:'application/json',payload:e.postData.contents,muteHttpExceptions:true});
+      return json(JSON.parse(response.getContentText()));
+    }catch(error){return json({ok:false,error:'雲端服務暫時無法連線，請稍後重試。',code:'cloud'});}
+  }
+  if(Number(props.getProperty('MIGRATION_FREEZE_UNTIL')||0)>Date.now())
+    return json({ok:false,error:'系統正在進行資料同步，請稍候再試。',code:'maintenance'});
+  return legacyDoPost(e);
+}
+
+/** Optional Google Drive portrait import remains available after migration. */
+function googleFaceBridge(request){
+  if(!request.bridgeToken||normPw(request.bridgeToken)!==normPw(CONFIG.TOKEN))throw new Error('沒有權限');
+  if(request.action==='_bridgeWorkbook'){
+    const id=String(request.book||'');if(!/^[\w-]{20,}$/.test(id))throw new Error('試算表代號不正確');
+    const book=SpreadsheetApp.openById(id);let cells=0;
+    const sheets=book.getSheets().map(sh=>{
+      const range=sh.getDataRange(),values=range.getValues();cells+=values.length*values[0].length;
+      if(cells>200000)throw new Error('資料量太大，請使用班級專用工作表');
+      return{id:id+':'+sh.getSheetId(),book_id:id,source_sheet_id:sh.getSheetId(),name:sh.getName(),values:values.map(r=>r.map(v=>v instanceof Date?{$type:'date',value:v.toISOString()}:v))};
+    });
+    return{ok:true,book:{id:id,name:book.getName(),timezone:book.getSpreadsheetTimeZone()},sheets:sheets};
+  }
+  const id=String(request.folder||'');if(!/^[\w-]{20,}$/.test(id))throw new Error('資料夾代號不正確');
+  const folder=DriveApp.getFolderById(id);
+  if(request.action==='_bridgeFaceFolder'){
+    const files=[],iterator=folder.getFiles();
+    while(iterator.hasNext()){
+      const f=iterator.next();if(!/^image\//.test(f.getMimeType()))continue;
+      files.push({id:f.getId(),folder_id:id,name:f.getName(),mime:f.getMimeType(),bytes:f.getSize(),source_modified_at:f.getLastUpdated().toISOString(),trashed:false});
+      if(files.length>2000)throw new Error('圖片數量過多，請使用專用大頭照資料夾');
+    }
+    const parents=folder.getParents();
+    return{ok:true,folder:{id:id,name:folder.getName(),parent_id:parents.hasNext()?parents.next().getId():null},files:files};
+  }
+  const file=DriveApp.getFileById(String(request.file||'')),parents=file.getParents();let belongs=false;
+  while(parents.hasNext())if(parents.next().getId()===id)belongs=true;
+  if(!belongs||!/^image\//.test(file.getMimeType()))throw new Error('不是此資料夾的圖片');
+  const blob=request.thumbnail?(file.getThumbnail()||file.getBlob()):file.getBlob(),bytes=blob.getBytes();
+  if(bytes.length>8*1024*1024)throw new Error('圖片太大，請先壓縮後再匯入');
+  return{ok:true,mime:blob.getContentType(),data:Utilities.base64Encode(bytes)};
+}
+
+function legacyDoPost(e) {
   try {
     const req = JSON.parse(e.postData.contents);
     if (req.action === 'stuLogin') return json(stuLogin(req.idno));
     if (req.action === 'staffLogin') return json(staffLogin(req.pw));
     if (req.action === 'login') return json(unifiedLogin(req.pw));
     if (req.action === 'guestLogin') return json(guestLogin(req.code));
-    // who：{ teacher } 或 { key, role: 'S'學生 / 'C'幹部 }
-    let who;
-    if (req.sid) {
-      const v = readSession(String(req.sid));
-      if (!v) return json({ ok: false, error: '登入已過期，請重新登入', code: 'session' });
-      const m = v.match(/^([SCG])\|(.*)$/);
-      who = m ? { role: m[1], key: m[2] } : { role: 'S', key: v };
-      if (who.role !== 'G') { const code = faceCode(who.key), current = code && getStudents().students.find(k => faceCode(k) === code); if(current) who.key = current; }
-      if (who.role !== 'G' && ignoredStudents().has(who.key)) return json({ok:false,error:'此帳號已暫停參與班務',code:'session'});
-      const ok = who.role === 'G' ? GUEST_OK[req.action]
-        : who.role === 'C' ? CADRE_OK[req.action] || ['stuState', 'stuPick'].includes(req.action) || (CHECKER_OK[req.action] && isInspector(who.key))
-        : STUDENT_OK[req.action] || (MONITOR_OK[req.action] && isMonitor(who.key)) || (['addPoints', 'getPoints', 'delPoints'].indexOf(req.action) >= 0 && canScoreKey(who.key));
-      if (!ok) return json({ ok: false, error: '沒有權限' });
-    } else {
-      if (req.token == null || normPw(req.token) !== normPw(CONFIG.TOKEN)) return json({ ok: false, error: '密碼錯誤', code: 'token' });
-      who = { teacher: true, key: CONFIG.TEACHER_NAME };
-    }
+    const auth = authorizeRequest(req);
+    if(!auth.ok)return json(auth);
+    const who = auth.who;
     switch (req.action) {
       case 'studentSnapshot': return json(studentSnapshot(who, req.key));
       case 'ping': return json(ping());
@@ -5823,6 +5860,28 @@ function boardRepeat(who, c) {
   });return boardPrefs(who);
 }
 
+function authorizeRequest(req) {
+    // who：{ teacher } 或 { key, role: 'S'學生 / 'C'幹部 }
+    let who;
+    if (req.sid) {
+      const v = readSession(String(req.sid));
+      if (!v) return { ok: false, error: '登入已過期，請重新登入', code: 'session' };
+      const m = v.match(/^([SCG])\|(.*)$/);
+      who = m ? { role: m[1], key: m[2] } : { role: 'S', key: v };
+      if (who.role !== 'G') { const code = faceCode(who.key), current = code && getStudents().students.find(k => faceCode(k) === code); if(current) who.key = current; }
+      if (who.role !== 'G' && ignoredStudents().has(who.key)) return {ok:false,error:'此帳號已暫停參與班務',code:'session'};
+      const ok = who.role === 'G' ? GUEST_OK[req.action]
+        : who.role === 'C' ? CADRE_OK[req.action] || ['stuState', 'stuPick'].includes(req.action) || (CHECKER_OK[req.action] && isInspector(who.key))
+        : STUDENT_OK[req.action] || (MONITOR_OK[req.action] && isMonitor(who.key)) || (['addPoints', 'getPoints', 'delPoints'].indexOf(req.action) >= 0 && canScoreKey(who.key));
+      if (!ok) return { ok: false, error: '沒有權限' };
+    } else {
+      if (req.token == null || normPw(req.token) !== normPw(CONFIG.TOKEN)) return { ok: false, error: '密碼錯誤', code: 'token' };
+      who = { teacher: true, key: CONFIG.TEACHER_NAME };
+    }
+    return {ok:true,who:who};
+}
+
+if(handler==="__authorize")return authorizeRequest(request);
 if(handler){const handlers={dutyTickV2,weeklyCadreTick,investTick,lunchTick,petTick,leaveTick,cleanBonusTick};if(!handlers[handler])throw Error("Unknown scheduled job");return handlers[handler]();}
-return doPost({postData:{contents:JSON.stringify(request)}});
+return legacyDoPost({postData:{contents:JSON.stringify(request)}});
 }

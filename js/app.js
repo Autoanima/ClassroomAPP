@@ -87,7 +87,11 @@
   if (SIM && !settings.role) Object.assign(settings, { role: 'staff', inspector: D.teacherLabel, token: 'test' });
   if(SIM==='seats')Object.assign(settings,{role:'staff',inspector:D.teacherLabel,token:'test',me:'',sid:''});
   settings.gasUrl ||= CFG.gasUrl || '';
+  const migrateBackend=!TEST&&CFG.backendRevision&&settings.backendRevision!==CFG.backendRevision
+    &&(settings.gasUrl===CFG.gasUrl||(CFG.previousGasUrls||[]).includes(settings.gasUrl));
+  if(migrateBackend){settings.gasUrl=CFG.gasUrl;settings.backendRevision=CFG.backendRevision;}
   const saveSettings = () => store.set(LS.settings, settings);
+  if(migrateBackend)saveSettings();
   const ui = Object.assign({ view: 'student', tab: SIM || 'clean', area: 'in', zoom: {}, mapInfo: true }, store.get(LS.ui, {}));   // mapInfo：地圖上預設顯示「不好」的負責人和說明
   ui.whiteboard = false;
   const saveUi = () => store.set(LS.ui, ui);
@@ -1444,14 +1448,14 @@
       res = await fetch(settings.gasUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 避免 CORS 預檢
-        body: JSON.stringify({ action, ...auth, ...payload }),
+        body: JSON.stringify({ action, ...auth, _requestId: globalThis.crypto?.randomUUID?.(), ...payload }),
       });
     } catch { throw new Error('連不上網路，請確認網路後再試'); }
     let j;
-    try { j = await res.json(); } catch { throw new Error('雲端回應格式錯誤，請確認部署權限為「所有人」'); }
+    try { j = await res.json(); } catch { throw new Error('雲端回應格式錯誤，請稍後再試'); }
     if (!j.ok) {
       let message = j.error || '雲端處理失敗';
-      if (/未知的動作/.test(message)) message = '雲端程式還是舊版，請重新部署 Code.gs';
+      if (/未知的動作/.test(message)) message = CFG.backend==='supabase'?'雲端程式版本不一致，請重新整理後再試。':'雲端程式還是舊版，請重新部署 Code.gs';
       if (message.includes('還沒有成績，請先在「扣分統計」填成績並按「段考排名」')) {
         message = message.replace(/還沒有成績，請先在「扣分統計」填成績並按「段考排名」/, isTeacher()
           ? '尚無排名資料。請到「座位 → 現場選位 → 上傳段考排名」，上傳兩科的排名檔案。'

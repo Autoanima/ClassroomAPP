@@ -9,6 +9,8 @@ export function createRuntime(snapshot,loaded,identity){
     config:clone(snapshot.config),properties:clone(snapshot.properties),books:clone(snapshot.books),sheets:clone(snapshot.sheets),folders:clone(snapshot.folders),files:clone(snapshot.files),
     grids:new Map(loaded.sheets),ownedGrids:new Set(),blobs:new Map(loaded.blobs),thumbnails:new Map(loaded.thumbnails||[]),
     Date:DateClass,dirtySheets:new Set(),dirtyFiles:new Set(),dirtyProperties:new Set(),deletedProperties:new Set(),newSheets:[],newBooks:[],newFolders:[],newFiles:new Set(),
+    refreshFolderIds:identity.refreshFolderIds||[],refreshedFolders:loaded.refreshedFolders||new Set(),
+    refreshBookIds:identity.refreshBookIds||[],refreshedBooks:loaded.refreshedBooks||new Set(),
     need:(kind,id)=>pending.set(kind+':'+id,{kind,id}),
     uuid:()=>identity.uuids[uuidIndex++]||(identity.uuids[uuidIndex-1]=identity.newUuid()),
     formatDate:(value,pattern)=>formatDate(value,snapshot.config.TIMEZONE,pattern),
@@ -17,6 +19,10 @@ export function createRuntime(snapshot,loaded,identity){
     bookUrl:id=>'__CLASSROOM_BOOK__'+id+'__',
     folderUrl:id=>'https://drive.google.com/drive/folders/'+encodeURIComponent(id),
   };
+  ctx.newFolders.push(...(loaded.newFolders||[]));
+  ctx.newBooks.push(...(loaded.importedBooks||[]));ctx.newSheets.push(...(loaded.importedSheets||[]));
+  for(const id of loaded.importedSheetIds||[])ctx.dirtySheets.add(id);
+  for(const id of loaded.changedFiles||[])ctx.dirtyFiles.add(id);
   ctx.mutableGrid=id=>{
     if(!ctx.ownedGrids.has(id)){
       ctx.grids.set(id,(ctx.grids.get(id)||[]).map(row=>row.slice()));
@@ -52,8 +58,8 @@ export function createRuntime(snapshot,loaded,identity){
     actor:request.sid?'authenticated-user':'teacher',action:request.action,
     books:ctx.newBooks,newSheets:ctx.newSheets,
     sheets:[...ctx.dirtySheets].map(id=>{
-      const rows=ctx.grids.get(id)||[],before=loaded.sheets.get(id)||[];
-      return{id,length:rows.length,removeFrom:rows.length<before.length?rows.length+1:null,
+      const rows=ctx.grids.get(id)||[],before=loaded.beforeSheets?.get(id)||loaded.sheets.get(id)||[];
+      return{id,name:ctx.sheets.find(s=>s.id===id).name,length:rows.length,removeFrom:rows.length<before.length?rows.length+1:null,
         upserts:rows.flatMap((cells,index)=>JSON.stringify(cells)!==JSON.stringify(before[index])?[{index:index+1,cells}]:[])};
     }),
     properties:Object.fromEntries([...ctx.dirtyProperties].map(key=>[key,ctx.properties[key]])),deletedProperties:[...ctx.deletedProperties],
@@ -64,7 +70,7 @@ export function createRuntime(snapshot,loaded,identity){
       let response;
       try{response=runClassroom(services,ctx.config,request,handler);}
       catch(error){if(!pending.size)throw error;}
-      return handler?{ok:true}:response?.text?JSON.parse(response.text):response;
+      return handler==='__authorize'?response:handler?{ok:true}:response?.text?JSON.parse(response.text):response;
     },
     dirty:()=>!!(ctx.dirtySheets.size||ctx.dirtyFiles.size||ctx.dirtyProperties.size||ctx.deletedProperties.size||ctx.newFolders.length||ctx.newBooks.length),
   };

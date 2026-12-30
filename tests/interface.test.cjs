@@ -6,6 +6,17 @@ const path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'../js/',f),'utf8');
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 
+test('backend migration preserves remembered login and only replaces the known old endpoint',()=>{
+  const source=read('app.js'),block=source.slice(source.indexOf('  let settings ='),source.indexOf('  const ui ='));
+  const old='https://script.google.com/old',next='https://example.supabase.co/functions/v1/classroom-api';
+  for(const [gasUrl,migrate,testMode]of [[old,true,false],['https://custom.example/api',false,false],[old,false,true]]){
+    const original={gasUrl,sid:'existing-session',token:'remembered-token',role:'cadre',me:'student'},writes=[];
+    const c=vm.createContext({TEST:testMode,SIM:'',D:{},LS:{settings:'settings'},CFG:{gasUrl:next,backendRevision:'supabase-v1',previousGasUrls:[old]},store:{get:()=>({...original}),set:(key,value)=>writes.push({...value})}});
+    vm.runInContext(block,c);const result=vm.runInContext('settings',c);
+    assert.equal(result.gasUrl,migrate?next:gasUrl);assert.equal(result.sid,original.sid);assert.equal(result.token,original.token);assert.equal(result.role,original.role);assert.equal(writes.length,migrate?1:0);
+  }
+});
+
 test('exam import uses department and seat number before OCR names and reports conflicting rows',()=>{
   const source=read('seats.js');
   const c=vm.createContext({A:{students:()=>['多01甲同學','多02乙同學','料01丙同學']},

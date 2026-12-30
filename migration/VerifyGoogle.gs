@@ -11,7 +11,13 @@ function verifyClassroomSupabase() {
     {action:'getTimetable'},{action:'pointsBoard'},{action:'investState'},
     {action:'arenaState'},{action:'selState'},
     {action:'classControl',command:{act:'duty'}},
+    {action:'getFaces',have:{}},{action:'getPets'},{action:'shopState'},
+    {action:'getFund'},{action:'getGiftBoxes'},{action:'getPacks'},
+    {action:'getDrawLog'},{action:'getDrawFx'},{action:'getCheckLive'},
+    {action:'getCheckins'},{action:'getFeatureNotes'},
+    {action:'classControl',command:{act:'jobs'}},
   ];
+  const card=leaveRows().find(x=>x.cards.length);if(card)tests.push({action:'getLeaveCard',fid:card.cards[0]});
   const results=[];
   for(let start=0;start<tests.length;start+=4){
     const batch=tests.slice(start,start+4),responses=UrlFetchApp.fetchAll(batch.map(test=>({url:url,method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+cfg.token,'x-migration-run':cfg.run},payload:JSON.stringify(Object.assign({token:CONFIG.TOKEN},test)),muteHttpExceptions:true})));

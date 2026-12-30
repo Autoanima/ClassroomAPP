@@ -72,7 +72,7 @@ export function utilities(ctx){
       if(formatDate(date,timezone,pattern)!==String(value))throw Error('Invalid date bounds');
       return date;
     },
-    sleep(){throw Error('Blocking retries are not supported by the new backend');},
+    sleep(milliseconds){ctx.delayMs=Math.max(ctx.delayMs||0,Math.min(5000,Math.max(0,Number(milliseconds)||0)));},
   };
 }
 const iterator=items=>{let n=0;return{hasNext:()=>n<items.length,next:()=>{if(n>=items.length)throw Error('No more items');return items[n++];}};};
@@ -85,7 +85,7 @@ export function driveService(ctx){
       getLastUpdated:()=>new ctx.Date(f.source_modified_at),getDescription:()=>f.description||'',
       getUrl:()=>ctx.fileUrl(f.id),
       getBlob(){const blob=ctx.blobs.get(f.id);if(!blob){ctx.need('blob',f.id);return new BlobValue([],f.mime,f.name);}return blob;},
-      getThumbnail(){if(!f.thumbnail_path)return value.getBlob();if(!ctx.thumbnails?.has(f.id)){ctx.need('thumbnail',f.id);return new BlobValue([],f.thumbnail_mime||f.mime,f.name);}return ctx.thumbnails.get(f.id);},
+      getThumbnail(){if(!f.thumbnail_path&&f.storage_path)return value.getBlob();if(!ctx.thumbnails?.has(f.id)){ctx.need('thumbnail',f.id);return new BlobValue([],f.thumbnail_mime||f.mime,f.name);}return ctx.thumbnails.get(f.id);},
       setTrashed(trashed){f.trashed=!!trashed;ctx.dirtyFiles.add(id);return value;},
       setDescription(text){f.description=String(text);ctx.dirtyFiles.add(id);return value;},
       setSharing(){return value;},setShareableByEditors(){return value;},
@@ -93,7 +93,10 @@ export function driveService(ctx){
     };return value;
   };
   const folder=id=>{
-    const f=ctx.folders.find(x=>x.id===id);
+    let f=ctx.folders.find(x=>x.id===id);
+    if((ctx.refreshFolderIds||[]).includes(id)&&!ctx.refreshedFolders?.has(id)){
+      ctx.need('googleFolder',id);if(!f){f={id,name:'',parent_id:null};ctx.folders.push(f);}
+    }
     if(!f)throw Error('Folder was not included in migration');
     const value={
       getId:()=>f.id,getName:()=>f.name,getUrl:()=>ctx.folderUrl(f.id),

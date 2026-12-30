@@ -55,6 +55,10 @@ class Sheet {
     return this.ctx.grids.get(this.id);
   }
   getName(){return this.name;}
+  setName(name){
+    if(this.ctx.sheets.some(s=>s.book_id===this.book_id&&s.id!==this.id&&s.name===name))throw Error('Duplicate sheet name');
+    this.data();this.name=String(name);this.ctx.sheets.find(s=>s.id===this.id).name=this.name;this.ctx.dirtySheets.add(this.id);return this;
+  }
   getSheetId(){return this.source_sheet_id;}
   getLastRow(){const data=this.data();for(let r=data.length-1;r>=0;r--)if(data[r].some(x=>!empty(x)))return r+1;return 0;}
   getLastColumn(){return this.data().reduce((n,row)=>{let i=row.length;while(i>0&&empty(row[i-1]))i--;return Math.max(n,i);},0);}
@@ -62,7 +66,7 @@ class Sheet {
   getRange(...args){return new Range(this,args);}
   getDataRange(){return this.getRange(1,1,Math.max(1,this.getLastRow()),Math.max(1,this.getLastColumn()));}
   appendRow(row){this.getRange(this.getLastRow()+1,1,1,row.length).setValues([row]);return this;}
-  clear(){this.ctx.grids.set(this.id,[]);this.ctx.dirtySheets.add(this.id);return this;}
+  clear(){this.data();this.ctx.grids.set(this.id,[]);this.ctx.dirtySheets.add(this.id);return this;}
   clearContent(){return this.clear();}
   deleteRow(row){return this.deleteRows(row,1);}
   deleteRows(row,count){this.data();(this.ctx.mutableGrid?this.ctx.mutableGrid(this.id):this.data()).splice(row-1,count);this.ctx.dirtySheets.add(this.id);return this;}
@@ -91,10 +95,20 @@ class Book {
 }
 function richBuilder(){return {text:'',setText(text){this.text=text;return this;},setLinkUrl(){return this;},setTextStyle(){return this;},setBold(){return this;},requireValueInList(){return this;},build(){return this;}};}
 export function spreadsheetService(ctx){
-  const openById=id=>{const meta=ctx.books.find(b=>b.id===id);if(!meta)throw Error('Spreadsheet was not included in migration');return new Book(ctx,meta);};
+  const openById=id=>{
+    let meta=ctx.books.find(b=>b.id===id);
+    if((!meta||(ctx.refreshBookIds||[]).includes(id))&&!ctx.refreshedBooks?.has(id)&&/^[\w-]{20,}$/.test(id)){
+      ctx.need('googleBook',id);if(!meta){meta={id,name:'',timezone:ctx.config.TIMEZONE};ctx.books.push(meta);}
+    }
+    if(!meta)throw Error('Spreadsheet was not included in migration');return new Book(ctx,meta);
+  };
   return {
     openById,getActiveSpreadsheet:()=>openById(ctx.config.SHEET_ID),
-    create(name){const meta={id:ctx.uuid(),name,timezone:ctx.config.TIMEZONE};ctx.books.push(meta);ctx.newBooks.push(meta);return new Book(ctx,meta);},
+    create(name){
+      const meta={id:ctx.uuid(),name,timezone:ctx.config.TIMEZONE};ctx.books.push(meta);ctx.newBooks.push(meta);
+      ctx.files.push({id:meta.id,folder_id:null,name,mime:'application/vnd.google-apps.spreadsheet',bytes:0,source_modified_at:new ctx.Date().toISOString(),trashed:false});ctx.dirtyFiles.add(meta.id);
+      const book=new Book(ctx,meta);book.insertSheet('Sheet1');return book;
+    },
     newRichTextValue:richBuilder,newTextStyle:richBuilder,newDataValidation:richBuilder,
     getUi(){throw Error('Use the corresponding teacher page in ClassroomAPP');},
   };

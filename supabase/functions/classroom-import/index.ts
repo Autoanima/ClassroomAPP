@@ -19,6 +19,14 @@ Deno.serve(async(req:Request)=>{
     if(bytes.length>12*1024*1024)return new Response('Chunk too large',{status:413});
     const body=JSON.parse(new TextDecoder().decode(bytes)),kind=body.kind,key=body.key;
     if(typeof key!=='string'||!/^[\w.:-]{1,240}$/.test(key))throw Error('Invalid object key');
+    if(kind==='verifySheet'){
+      const p=body.payload;
+      if(!p||typeof p.id!=='string'||!Number.isInteger(p.rows)||!/^([a-f0-9]{64})$/.test(p.hash))throw Error('Invalid verification');
+      const rows=await rest('rpc/classroom_read_sheet','POST',{p_id:p.id}),grid=[];
+      for(const row of rows){while(grid.length<row.row)grid.push([]);grid[row.row-1]=row.cells;}
+      const hash=await digest(new TextEncoder().encode(JSON.stringify(grid)));
+      return Response.json({ok:true,match:grid.length===p.rows&&hash===p.hash,rows:grid.length,hash});
+    }
     const payload=validatePayload(kind,body.payload);
     const binary=['file','archive','thumbnail'].includes(kind);
     const raw=binary?Uint8Array.from(atob(payload.data),c=>c.charCodeAt(0)):new TextEncoder().encode(JSON.stringify(payload));
