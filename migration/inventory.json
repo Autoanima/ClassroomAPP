@@ -1,0 +1,333 @@
+{
+  "source": "gas/Code.gs",
+  "actions": [
+    "absence",
+    "absences",
+    "accImages",
+    "addDrawLog",
+    "addFund",
+    "addFundReceipt",
+    "addLeave",
+    "addPoints",
+    "addPost",
+    "arenaChallenge",
+    "arenaProgress",
+    "arenaReady",
+    "arenaRespond",
+    "arenaState",
+    "boardPrefs",
+    "boardRepeat",
+    "buyAcc",
+    "buyDrawCard",
+    "buyFirework",
+    "buyIncubator",
+    "buyRide",
+    "buyWeather",
+    "cancelLeave",
+    "cancelPack",
+    "checkHistory",
+    "checkin",
+    "classControl",
+    "cleanLeaves",
+    "clearDrawLog",
+    "createAcc",
+    "createGiftBox",
+    "delAcc",
+    "delCoursePost",
+    "delFund",
+    "delHomework",
+    "delLeaveCard",
+    "delMail",
+    "delPoints",
+    "delPost",
+    "drawUsed",
+    "dutyChange",
+    "editLeave",
+    "editPost",
+    "examUpload",
+    "feedPet",
+    "getBoard",
+    "getBoardImage",
+    "getCheckLive",
+    "getCheckins",
+    "getDrawFx",
+    "getDrawLog",
+    "getDuty",
+    "getFaceHD",
+    "getFaces",
+    "getFeatureNotes",
+    "getFund",
+    "getFundReceipt",
+    "getGiftBoxes",
+    "getGuestCode",
+    "getHomework",
+    "getLeave",
+    "getLeaveCard",
+    "getLunch",
+    "getLunchHistory",
+    "getMail",
+    "getPacks",
+    "getPets",
+    "getPoints",
+    "getRoster",
+    "getSeats",
+    "getStudents",
+    "getTimetable",
+    "giftAcc",
+    "giftBoxImage",
+    "giftCard",
+    "giftRide",
+    "homeworkCollection",
+    "ignoredStudents",
+    "investCancel",
+    "investOrder",
+    "investState",
+    "itemsRemove",
+    "jobs",
+    "jobsApply",
+    "jobsConfig",
+    "jobsPick",
+    "jobsSkip",
+    "jobsStart",
+    "jobsStop",
+    "leaveCard",
+    "lunchChange",
+    "magicPetCan",
+    "markHomework",
+    "notifyCheck",
+    "openGiftBox",
+    "petAllot",
+    "petDelete",
+    "petImage",
+    "petIncubate",
+    "petLook",
+    "petRide",
+    "ping",
+    "pointsBoard",
+    "postAppeal",
+    "postCourse",
+    "rankInfo",
+    "rankOrder",
+    "remindHomework",
+    "remindLeaveCard",
+    "resetHomeworkTerm",
+    "rideImage",
+    "rideLook",
+    "rideRemove",
+    "saveCadres",
+    "saveDeco",
+    "saveDefaultSeats",
+    "saveFeatureNote",
+    "saveHomework",
+    "saveRecords",
+    "saveRoster",
+    "saveSeats",
+    "selCmd",
+    "selLoad",
+    "selState",
+    "sellItem",
+    "sendMail",
+    "setBoardPref",
+    "setCheckLive",
+    "setCourseHelpers",
+    "setDuty",
+    "setFaceFolder",
+    "setGrade",
+    "setGuestCode",
+    "setIgnoredStudent",
+    "setLeaveParentContact",
+    "setLeaveRules",
+    "setLeaveStatus",
+    "setLunch",
+    "setLunchAdj",
+    "setLunchPaid",
+    "setLunchRecipient",
+    "setOutdoorSheet",
+    "setTimetable",
+    "shopState",
+    "signPack",
+    "startPack",
+    "stealAcc",
+    "stuPick",
+    "stuState",
+    "studentSnapshot",
+    "swapSeatCard",
+    "uploadFace",
+    "uploadPhoto",
+    "useIncubator",
+    "weeklySelfPoint"
+  ],
+  "sheets": [
+    {
+      "constant": "SHEET_RECORDS",
+      "name": "檢查紀錄"
+    },
+    {
+      "constant": "SHEET_SCORE",
+      "name": "扣分統計"
+    },
+    {
+      "constant": "SHEET_ROSTER",
+      "name": "工作分配"
+    },
+    {
+      "constant": "SHEET_OUT",
+      "name": "外掃工作分配"
+    },
+    {
+      "constant": "SHEET_SEATS",
+      "name": "座位表"
+    },
+    {
+      "constant": "SHEET_DUTY",
+      "name": "值日生"
+    },
+    {
+      "constant": "SHEET_BOX",
+      "name": "禮物盒"
+    },
+    {
+      "constant": "SHEET_BOXOPEN",
+      "name": "禮物盒開啟"
+    },
+    {
+      "constant": "SHEET_LUNCH",
+      "name": "訂便當"
+    },
+    {
+      "constant": "SHEET_DRAW",
+      "name": "抽籤紀錄"
+    },
+    {
+      "constant": "SHEET_FUND",
+      "name": "班費收支"
+    },
+    {
+      "constant": "SHEET_PACK",
+      "name": "紅包"
+    },
+    {
+      "constant": "SHEET_MAIL",
+      "name": "飛鴿傳書"
+    },
+    {
+      "constant": "SHEET_BOARD",
+      "name": "公布欄"
+    },
+    {
+      "constant": "SHEET_CARDS",
+      "name": "道具卡"
+    },
+    {
+      "constant": "SHEET_DEFSEAT",
+      "name": "預設座位"
+    },
+    {
+      "constant": "SHEET_SELLOG",
+      "name": "選位紀錄"
+    },
+    {
+      "constant": "SHEET_INV",
+      "name": "配件"
+    },
+    {
+      "constant": "SHEET_SPEND",
+      "name": "點數使用"
+    },
+    {
+      "constant": "SHEET_DECO",
+      "name": "大頭照裝飾"
+    },
+    {
+      "constant": "SHEET_POINTS",
+      "name": "加扣分紀錄"
+    },
+    {
+      "constant": "SHEET_CPOST",
+      "name": "課程公告"
+    },
+    {
+      "constant": "SHEET_CHANGE",
+      "name": "便當零錢帳"
+    },
+    {
+      "constant": "SHEET_HW",
+      "name": "繳交追蹤"
+    },
+    {
+      "constant": "SHEET_PET",
+      "name": "班級寵物"
+    },
+    {
+      "constant": "SHEET_CHECKIN",
+      "name": "掃區打卡"
+    },
+    {
+      "constant": "SHEET_APPEAL",
+      "name": "掃區意見"
+    },
+    {
+      "constant": "SHEET_LIVE",
+      "name": "檢查即時狀態"
+    },
+    {
+      "constant": "SHEET_ARENA",
+      "name": "擂台賽"
+    },
+    {
+      "constant": "SHEET_EXAMRANK",
+      "name": "段考排名"
+    },
+    {
+      "constant": "SHEET_LEAVE",
+      "name": "請假"
+    },
+    {
+      "constant": "SHEET_TRADE",
+      "name": "投資交易"
+    },
+    {
+      "constant": "SHEET_PRICE",
+      "name": "投資股價"
+    },
+    {
+      "constant": "SHEET_INVRES",
+      "name": "投資排行"
+    }
+  ],
+  "services": [
+    "CacheService.getScriptCache",
+    "DriveApp.Access",
+    "DriveApp.Permission",
+    "DriveApp.createFolder",
+    "DriveApp.getFileById",
+    "DriveApp.getFolderById",
+    "DriveApp.getFoldersByName",
+    "LockService.getScriptLock",
+    "PropertiesService.getScriptProperties",
+    "ScriptApp.getProjectTriggers",
+    "ScriptApp.newTrigger",
+    "SpreadsheetApp.create",
+    "SpreadsheetApp.getActiveSpreadsheet",
+    "SpreadsheetApp.getUi",
+    "SpreadsheetApp.newDataValidation",
+    "SpreadsheetApp.newRichTextValue",
+    "SpreadsheetApp.newTextStyle",
+    "SpreadsheetApp.openById",
+    "UrlFetchApp.fetch",
+    "UrlFetchApp.fetchAll",
+    "Utilities.Charset",
+    "Utilities.DigestAlgorithm",
+    "Utilities.base64Decode",
+    "Utilities.base64DecodeWebSafe",
+    "Utilities.base64Encode",
+    "Utilities.base64EncodeWebSafe",
+    "Utilities.computeDigest",
+    "Utilities.computeHmacSha256Signature",
+    "Utilities.formatDate",
+    "Utilities.getUuid",
+    "Utilities.newBlob",
+    "Utilities.parseDate",
+    "Utilities.sleep"
+  ]
+}

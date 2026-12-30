@@ -1,0 +1,39 @@
+import {validatePayload} from './validate.mjs';
+const base=Deno.env.get('SUPABASE_URL')!;
+const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const digest=async(bytes:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
+async function rest(path:string,method='GET',body?:unknown){
+  const r=await fetch(base+'/rest/v1/'+path,{method,headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok)throw Error('Database operation failed');
+  return r.status===204?null:await r.json();
+}
+Deno.serve(async(req:Request)=>{
+  if(req.method!=='POST')return new Response('Method not allowed',{status:405});
+  try{
+    const run=req.headers.get('x-migration-run')||'',token=(req.headers.get('authorization')||'').replace(/^Bearer /,'');
+    if(!/^[a-f0-9-]{36}$/.test(run)||token.length!==64)return new Response('Unauthorized',{status:401});
+    const hash=await digest(new TextEncoder().encode(token));
+    const rows=await rest('migration_runs?select=id,expires_at,revoked_at,status&id=eq.'+encodeURIComponent(run)+'&token_hash=eq.'+hash);
+    if(rows.length!==1||rows[0].status!=='importing'||rows[0].revoked_at||Date.parse(rows[0].expires_at)<=Date.now())return new Response('Unauthorized',{status:401});
+    const bytes=new Uint8Array(await req.arrayBuffer());
+    if(bytes.length>12*1024*1024)return new Response('Chunk too large',{status:413});
+    const body=JSON.parse(new TextDecoder().decode(bytes)),kind=body.kind,key=body.key;
+    if(typeof key!=='string'||!/^[\w.:-]{1,240}$/.test(key))throw Error('Invalid object key');
+    const payload=validatePayload(kind,body.payload);
+    const raw=kind==='file'?Uint8Array.from(atob(payload.data),c=>c.charCodeAt(0)):new TextEncoder().encode(JSON.stringify(payload));
+    const checksum=await digest(raw),path=run+'/'+key;
+    const existing=await rest('migration_objects?select=checksum&run_id=eq.'+run+'&object_key=eq.'+encodeURIComponent(key));
+    if(existing.length){
+      if(existing[0].checksum!==checksum)return Response.json({ok:false,error:'Source changed for existing chunk'},{status:409});
+      return Response.json({ok:true,alreadyImported:true,checksum,bytes:raw.length});
+    }
+    const upload=await fetch(base+'/storage/v1/object/classroom-private/'+path,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':kind==='file'?payload.mime:'application/json','x-upsert':'true'},body:raw});
+    if(!upload.ok)throw Error('Private archive upload failed');
+    const result=await rest('rpc/migration_apply_chunk','POST',{p_run:run,p_key:key,p_kind:kind,p_payload:kind==='file'?{id:payload.id}:payload,p_checksum:checksum,p_path:path,p_bytes:raw.length});
+    return Response.json({...result,checksum,bytes:raw.length});
+  }catch(error){
+    // Responses contain no source rows, account identifiers, or credentials.
+    console.error('Migration chunk rejected',error instanceof Error?error.name:'Error');
+    return Response.json({ok:false,error:'Import failed; retry this chunk or inspect the private migration log.'},{status:400});
+  }
+});

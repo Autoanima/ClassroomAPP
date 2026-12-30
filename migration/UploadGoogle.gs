@@ -1,0 +1,60 @@
+/** Private configuration is installed only in the original script properties.
+ * Never commit the migration token or student data.
+ * Run repeatedly: completed chunks are idempotent and cursor advances only on ACK.
+ */
+function uploadClassroomToSupabase() {
+  const props=PropertiesService.getScriptProperties();
+  const cfg=JSON.parse(props.getProperty('SUPABASE_IMPORT_CONFIG')||'null');
+  if(!cfg)throw new Error('尚未設定私人匯入連線');
+  const backupId=props.getProperty('CLASSROOM_SUPABASE_BACKUP_STATE_ID');
+  const backup=JSON.parse(DriveApp.getFileById(backupId).getBlob().getDataAsString('UTF-8'));
+  if(!backup.finished||backup.errors.length)throw new Error('備份尚未完整完成');
+  const key='SUPABASE_IMPORT_CURSOR';
+  const state=JSON.parse(props.getProperty(key)||'null')||{run:cfg.run,stage:'settings',sheet:0,row:0,manifest:0,file:0,uploadedFiles:0,uploadedBytes:0};
+  if(state.run!==cfg.run)throw new Error('匯入輪次不一致');
+  const deadline=Date.now()+45000;
+  const save=()=>props.setProperty(key,JSON.stringify(state));
+  const send=(kind,objectKey,payload)=>{
+    const text=JSON.stringify({kind:kind,key:objectKey,payload:payload});
+    const r=UrlFetchApp.fetch(cfg.url,{method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+cfg.token,'x-migration-run':cfg.run},payload:text,muteHttpExceptions:true});
+    const result=JSON.parse(r.getContentText());
+    if(r.getResponseCode()!==200||!result.ok)throw new Error('Supabase 匯入失敗：'+kind+' / HTTP '+r.getResponseCode());
+    return result;
+  };
+  while(Date.now()<deadline&&state.stage!=='done'){
+    if(state.stage==='settings'){
+      const files=DriveApp.getFolderById(backup.folderId).getFilesByName('private-settings.json');
+      const settings=JSON.parse(files.next().getBlob().getDataAsString('UTF-8'));
+      if(!settings.config.SHEET_ID)settings.config.SHEET_ID=backup.spreadsheetIds[0];
+      send('settings','settings',settings);
+      state.stage='sheets';save();
+    }else if(state.stage==='sheets'){
+      if(state.sheet>=backup.sheets.length){state.stage='manifest';save();continue;}
+      const meta=backup.sheets[state.sheet],sheet=JSON.parse(DriveApp.getFileById(meta.exportId).getBlob().getDataAsString('UTF-8'));
+      const rows=sheet.values;
+      while(state.row<rows.length&&Date.now()<deadline){
+        let end=Math.min(state.row+100,rows.length);
+        while(end>state.row+1&&JSON.stringify(rows.slice(state.row,end)).length>750000)end=Math.max(state.row+1,Math.floor((state.row+end)/2));
+        const payload={spreadsheetId:sheet.spreadsheetId,spreadsheetName:sheet.spreadsheetName,sheetId:sheet.sheetId,sheetName:sheet.sheetName,timezone:sheet.timezone,capturedAt:sheet.capturedAt,startRow:state.row+1,totalRows:rows.length,totalColumns:rows[0].length,values:rows.slice(state.row,end)};
+        send('sheet','sheet:'+sheet.spreadsheetId+':'+sheet.sheetId+':'+state.row,payload);
+        state.row=end;save();
+      }
+      if(state.row>=rows.length){state.sheet++;state.row=0;save();}
+    }else if(state.stage==='manifest'){
+      const folders=state.manifest===0?backup.folderIds.map(id=>{const f=DriveApp.getFolderById(id),parents=f.getParents();return{id:id,name:f.getName(),parentId:parents.hasNext()?parents.next().getId():null};}):[];
+      send('manifest','manifest:'+state.manifest,{files:backup.files.slice(state.manifest,state.manifest+100),folders:folders});
+      state.manifest+=100;
+      if(state.manifest>=backup.files.length)state.stage='files';
+      save();
+    }else if(state.stage==='files'){
+      if(state.file>=backup.files.length){state.stage='done';save();continue;}
+      const f=backup.files[state.file];
+      if(f.mime==='application/vnd.google-apps.spreadsheet'){state.file++;save();continue;}
+      if(f.mime.indexOf('application/vnd.google-apps.')===0)throw new Error('需另外處理 Google 原生檔案格式：'+f.mime);
+      const blob=DriveApp.getFileById(f.id).getBlob(),bytes=blob.getBytes();
+      const result=send('file','file:'+f.id,{id:f.id,mime:f.mime,data:Utilities.base64Encode(bytes)});
+      state.file++;state.uploadedFiles++;state.uploadedBytes+=result.bytes;save();
+    }
+  }
+  Logger.log(JSON.stringify({stage:state.stage,sheets:state.sheet,totalSheets:backup.sheets.length,fileCursor:state.file,totalFiles:backup.files.length,uploadedFiles:state.uploadedFiles,uploadedBytes:state.uploadedBytes}));
+}
