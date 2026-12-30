@@ -33,7 +33,7 @@ function uploadClassroomToSupabase() {
       const meta=backup.sheets[state.sheet],sheet=JSON.parse(DriveApp.getFileById(meta.exportId).getBlob().getDataAsString('UTF-8'));
       const rows=sheet.values;
       while(state.row<rows.length&&Date.now()<deadline){
-        let end=Math.min(state.row+100,rows.length);
+        let end=Math.min(state.row+250,rows.length);
         while(end>state.row+1&&JSON.stringify(rows.slice(state.row,end)).length>750000)end=Math.max(state.row+1,Math.floor((state.row+end)/2));
         const payload={spreadsheetId:sheet.spreadsheetId,spreadsheetName:sheet.spreadsheetName,sheetId:sheet.sheetId,sheetName:sheet.sheetName,timezone:sheet.timezone,capturedAt:sheet.capturedAt,startRow:state.row+1,totalRows:rows.length,totalColumns:rows[0].length,values:rows.slice(state.row,end)};
         send('sheet','sheet:'+sheet.spreadsheetId+':'+sheet.sheetId+':'+state.row,payload);
@@ -48,12 +48,24 @@ function uploadClassroomToSupabase() {
       save();
     }else if(state.stage==='files'){
       if(state.file>=backup.files.length){state.stage='done';save();continue;}
-      const f=backup.files[state.file];
-      if(f.mime==='application/vnd.google-apps.spreadsheet'){state.file++;save();continue;}
-      if(f.mime.indexOf('application/vnd.google-apps.')===0)throw new Error('需另外處理 Google 原生檔案格式：'+f.mime);
-      const blob=DriveApp.getFileById(f.id).getBlob(),bytes=blob.getBytes();
-      const result=send('file','file:'+f.id,{id:f.id,mime:f.mime,data:Utilities.base64Encode(bytes)});
-      state.file++;state.uploadedFiles++;state.uploadedBytes+=result.bytes;save();
+      let next=state.file;
+      const batch=[];
+      while(next<backup.files.length&&batch.length<8&&Date.now()<deadline){
+        const f=backup.files[next++];
+        if(f.mime==='application/vnd.google-apps.spreadsheet')continue;
+        if(f.mime.indexOf('application/vnd.google-apps.')===0)throw new Error('需另外處理 Google 原生檔案格式：'+f.mime);
+        const original=DriveApp.getFileById(f.id);
+        if(original.getLastUpdated().toISOString()!==f.modified||original.getSize()!==f.size)throw new Error('來源檔案在備份後有變動，請重新核對');
+        const bytes=original.getBlob().getBytes();
+        const checksum=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+        batch.push({checksum:checksum,request:{url:cfg.url,method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+cfg.token,'x-migration-run':cfg.run},payload:JSON.stringify({kind:'file',key:'file:'+f.id,payload:{id:f.id,mime:f.mime,data:Utilities.base64Encode(bytes)}}),muteHttpExceptions:true}});
+      }
+      if(batch.length){
+        const replies=UrlFetchApp.fetchAll(batch.map(x=>x.request));
+        const results=replies.map((r,i)=>{const result=JSON.parse(r.getContentText());if(r.getResponseCode()!==200||!result.ok||result.checksum!==batch[i].checksum)throw new Error('檔案匯入或雜湊核對失敗');return result;});
+        state.uploadedFiles+=results.length;state.uploadedBytes+=results.reduce((n,x)=>n+x.bytes,0);
+      }
+      state.file=next;save();
     }
   }
   Logger.log(JSON.stringify({stage:state.stage,sheets:state.sheet,totalSheets:backup.sheets.length,fileCursor:state.file,totalFiles:backup.files.length,uploadedFiles:state.uploadedFiles,uploadedBytes:state.uploadedBytes}));

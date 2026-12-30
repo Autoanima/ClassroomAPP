@@ -1,0 +1,10 @@
+const {test}=require('node:test'),assert=require('node:assert/strict'),{randomUUID}=require('node:crypto');
+const load=import('../supabase/functions/classroom-api/runtime.mjs');
+const config={TOKEN:'teacher-test',SHEET_ID:'book',TIMEZONE:'Asia/Taipei',TEACHER_NAME:'Teacher',SESSION_DAYS:30};
+const snapshot=()=>({config,properties:{},books:[{id:'book',name:'Class',timezone:'Asia/Taipei'}],sheets:[],folders:[],files:[]});
+const loaded=()=>({sheets:new Map(),blobs:new Map(),urls:new Map()});
+const identity=()=>({now:Date.parse('2026-12-30T00:00:00Z'),uuids:[],randoms:[],newUuid:randomUUID,newRandom:Math.random});
+test('native runtime runs the unchanged ping action with original authentication',async()=>{const {createRuntime}=await load,r=createRuntime(snapshot(),loaded(),identity());assert.deepEqual(r.run({action:'ping',token:'teacher-test'}),{ok:true,sheetName:'Class',sheetUrl:'__CLASSROOM_BOOK__book__'});assert.equal(r.dirty(),false);});
+test('native runtime rejects invalid passwords and unknown actions',async()=>{const {createRuntime}=await load,r=createRuntime(snapshot(),loaded(),identity());assert.equal(r.run({action:'ping',token:'wrong'}).code,'token');assert.equal(r.run({action:'does-not-exist',token:'teacher-test'}).ok,false);});
+test('missing sheet reads request replay and never commit provisional changes',async()=>{const {createRuntime}=await load,s=snapshot();s.sheets=[{id:'seats',book_id:'book',name:'座位表',source_sheet_id:1}];const r=createRuntime(s,loaded(),identity());r.run({action:'getSeats',token:'teacher-test'});assert.equal(r.pending.has('sheet:seats'),true);});
+test('native runtime returns preserved seating assignments from PostgreSQL cells',async()=>{const {createRuntime}=await load,s=snapshot(),l=loaded();s.sheets=[{id:'seats',book_id:'book',name:'座位表',source_sheet_id:1}];l.sheets.set('seats',[['座位','排','個','同學'],['R1C1',1,1,'student-a']]);const r=createRuntime(s,l,identity());const out=r.run({action:'getSeats',token:'teacher-test'});assert.equal(out.ok,true);assert.equal(JSON.stringify(out).includes('student-a'),true);assert.equal(r.pending.size,0);});

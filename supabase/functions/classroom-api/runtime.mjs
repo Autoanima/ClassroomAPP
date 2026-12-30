@@ -1,0 +1,60 @@
+import {spreadsheetService} from './sheets.mjs';
+import {utilities,driveService,classroomDate,formatDate} from './platform.mjs';
+import {runClassroom} from './domain.mjs';
+const clone=value=>JSON.parse(JSON.stringify(value));
+export function createRuntime(snapshot,loaded,identity){
+  const pending=new Map(),DateClass=classroomDate(identity.now);
+  let uuidIndex=0,randomIndex=0;
+  const ctx={
+    config:clone(snapshot.config),properties:clone(snapshot.properties),books:clone(snapshot.books),sheets:clone(snapshot.sheets),folders:clone(snapshot.folders),files:clone(snapshot.files),
+    grids:new Map([...loaded.sheets].map(([key,rows])=>[key,clone(rows)])),blobs:new Map(loaded.blobs),
+    Date:DateClass,dirtySheets:new Set(),dirtyFiles:new Set(),dirtyProperties:new Set(),deletedProperties:new Set(),newSheets:[],newBooks:[],newFolders:[],newFiles:new Set(),
+    need:(kind,id)=>pending.set(kind+':'+id,{kind,id}),
+    uuid:()=>identity.uuids[uuidIndex++]||(identity.uuids[uuidIndex-1]=identity.newUuid()),
+    formatDate:(value,pattern)=>formatDate(value,snapshot.config.TIMEZONE,pattern),
+    decodeCell:value=>value&&typeof value==='object'&&value.$type==='date'?new DateClass(value.value):value,
+    fileUrl:id=>'__CLASSROOM_FILE__'+id+'__',
+    bookUrl:id=>'__CLASSROOM_BOOK__'+id+'__',
+    folderUrl:id=>'https://drive.google.com/drive/folders/'+encodeURIComponent(id),
+  };
+  const props={
+    getProperty:key=>Object.hasOwn(ctx.properties,key)?ctx.properties[key]:null,
+    getProperties:()=>({...ctx.properties}),
+    setProperty(key,value){value=String(value);if(ctx.properties[key]!==value){ctx.properties[key]=value;ctx.dirtyProperties.add(key);}ctx.deletedProperties.delete(key);return props;},
+    setProperties(values,removeOthers=false){if(removeOthers)for(const key of Object.keys(ctx.properties))if(!Object.hasOwn(values,key))props.deleteProperty(key);for(const [key,value]of Object.entries(values))props.setProperty(key,value);return props;},
+    deleteProperty(key){if(Object.hasOwn(ctx.properties,key)){delete ctx.properties[key];ctx.deletedProperties.add(key);ctx.dirtyProperties.delete(key);}return props;},
+  };
+  const cache=new Map(),cacheApi={get:key=>cache.get(key)??null,put:(key,value)=>cache.set(key,String(value)),remove:key=>cache.delete(key)};
+  const urlResponse=(url,options={})=>{
+    const key=JSON.stringify({url,options});let response=loaded.urls.get(key);
+    if(!response){ctx.need('url',key);response={status:200,text:'{}'};}
+    return {getContentText:()=>response.text,getResponseCode:()=>response.status};
+  };
+  const math=Object.create(Math);math.random=()=>identity.randoms[randomIndex++]??(identity.randoms[randomIndex-1]=identity.newRandom());
+  const services={
+    SpreadsheetApp:spreadsheetService(ctx),DriveApp:driveService(ctx),Utilities:utilities(ctx),Date:DateClass,Math:math,
+    PropertiesService:{getScriptProperties:()=>props},CacheService:{getScriptCache:()=>cacheApi},
+    LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})},
+    ContentService:{MimeType:{JSON:'application/json'},createTextOutput(text){return{text,setMimeType(){return this;}};}},
+    MimeType:{GOOGLE_SHEETS:'application/vnd.google-apps.spreadsheet',PLAIN_TEXT:'text/plain',PNG:'image/png',JPEG:'image/jpeg'},
+    UrlFetchApp:{fetch:urlResponse,fetchAll:requests=>requests.map(r=>typeof r==='string'?urlResponse(r):urlResponse(r.url,Object.fromEntries(Object.entries(r).filter(([key])=>key!=='url'))))},
+    ScriptApp:{getProjectTriggers:()=>[],newTrigger(){throw Error('Scheduled jobs run in the Supabase scheduler');}},
+    Logger:{log(){/* Never log private records, login values, or source configuration. */}},
+  };
+  function changes(request){return{
+    actor:request.sid?'authenticated-user':'teacher',action:request.action,
+    books:ctx.newBooks,newSheets:ctx.newSheets,
+    sheets:[...ctx.dirtySheets].map(id=>({id,rows:ctx.grids.get(id)||[]})),
+    properties:Object.fromEntries([...ctx.dirtyProperties].map(key=>[key,ctx.properties[key]])),deletedProperties:[...ctx.deletedProperties],
+    folders:ctx.newFolders,files:[...ctx.dirtyFiles].map(id=>ctx.files.find(f=>f.id===id)),
+  };}
+  return {ctx,pending,changes,
+    run(request,handler){
+      let response;
+      try{response=runClassroom(services,ctx.config,request,handler);}
+      catch(error){if(!pending.size)throw error;}
+      return handler?{ok:true}:response?.text?JSON.parse(response.text):response;
+    },
+    dirty:()=>!!(ctx.dirtySheets.size||ctx.dirtyFiles.size||ctx.dirtyProperties.size||ctx.deletedProperties.size||ctx.newFolders.length||ctx.newBooks.length),
+  };
+}
