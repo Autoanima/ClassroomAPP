@@ -37,7 +37,12 @@ export function createRuntime(snapshot,loaded,identity){
     setProperties(values,removeOthers=false){if(removeOthers)for(const key of Object.keys(ctx.properties))if(!Object.hasOwn(values,key))props.deleteProperty(key);for(const [key,value]of Object.entries(values))props.setProperty(key,value);return props;},
     deleteProperty(key){if(Object.hasOwn(ctx.properties,key)){delete ctx.properties[key];ctx.deletedProperties.add(key);ctx.dirtyProperties.delete(key);}return props;},
   };
-  const cache=new Map(),cacheApi={get:key=>cache.get(key)??null,put:(key,value)=>cache.set(key,String(value)),remove:key=>cache.delete(key)};
+  const cache=new Map(Object.entries(snapshot.cache||{})),cacheWrites=new Map(),cacheDeletes=new Set();
+  const cacheApi={
+    get(key){const entry=cache.get(key);return entry&&entry.expires>identity.now?entry.value:null;},
+    put(key,value,seconds=600){const entry={value:String(value),expires:identity.now+Math.max(1,Math.min(21600,Number(seconds)||600))*1000};cache.set(key,entry);cacheWrites.set(key,{key,value:entry.value,expires_at:new Date(entry.expires).toISOString()});cacheDeletes.delete(key);},
+    remove(key){cache.delete(key);cacheWrites.delete(key);cacheDeletes.add(key);}
+  };
   const urlResponse=(url,options={})=>{
     const key=JSON.stringify({url,options});let response=loaded.urls.get(key);
     if(!response){ctx.need('url',key);response={status:200,text:'{}'};}
@@ -55,6 +60,7 @@ export function createRuntime(snapshot,loaded,identity){
     Logger:{log(){/* Never log private records, login values, or source configuration. */}},
   };
   function changes(request){return{
+    cacheValues:[...cacheWrites.values()],cacheDeletes:[...cacheDeletes],
     actor:request.sid?'authenticated-user':'teacher',action:request.action,
     books:ctx.newBooks,newSheets:ctx.newSheets,
     sheets:[...ctx.dirtySheets].map(id=>{
@@ -72,6 +78,6 @@ export function createRuntime(snapshot,loaded,identity){
       catch(error){if(!pending.size)throw error;}
       return handler==='__authorize'?response:handler?{ok:true}:response?.text?JSON.parse(response.text):response;
     },
-    dirty:()=>!!(ctx.dirtySheets.size||ctx.dirtyFiles.size||ctx.dirtyProperties.size||ctx.deletedProperties.size||ctx.newFolders.length||ctx.newBooks.length),
+    dirty:()=>!!(cacheWrites.size||cacheDeletes.size||ctx.dirtySheets.size||ctx.dirtyFiles.size||ctx.dirtyProperties.size||ctx.deletedProperties.size||ctx.newFolders.length||ctx.newBooks.length),
   };
 }
