@@ -28,3 +28,18 @@ function classroomMigrationStatus(){
   const final=id?JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')):null;
   Logger.log(JSON.stringify({bulk:JSON.parse(p.getProperty('SUPABASE_IMPORT_CURSOR')||'null'),freeze:Number(p.getProperty('MIGRATION_FREEZE_UNTIL')||0),forwarding:!!p.getProperty('SUPABASE_ACTIVE_API_URL'),errors:Number(p.getProperty('SUPABASE_FINAL_ERRORS')||0),final:final&&(final.report||{stage:final.stage,sheets:final.cursor,totalSheets:final.tasks.length,file:final.file,totalFiles:final.files.length,verified:final.verify}),triggers:ScriptApp.getProjectTriggers().map(t=>t.getHandlerFunction())}));
 }
+
+/** Detect direct spreadsheet edits made while app writes were paused. */
+function verifyFinalClassroomSource(){
+  const p=PropertiesService.getScriptProperties();
+  if(Number(p.getProperty('MIGRATION_FREEZE_UNTIL')||0)<Date.now())throw new Error('同步保護已逾時');
+  const s=JSON.parse(DriveApp.getFileById(p.getProperty('SUPABASE_FINAL_STATE_ID')).getBlob().getDataAsString('UTF-8'));
+  if(s.stage!=='done')throw new Error('最終同步尚未完成');
+  for(const task of s.tasks){
+    const sh=SpreadsheetApp.openById(task.book).getSheetByName(task.name);
+    const expected=s.expected.find(x=>x.id===task.book+':'+task.sheet);
+    if(!sh||migrationValueHash(sh.getDataRange().getValues().map(r=>r.map(encodeMigrationCell)))!==expected.hash)throw new Error('原始工作表在快照後有變動，需重新同步');
+  }
+  p.setProperty('MIGRATION_FREEZE_UNTIL',String(Date.now()+10*60e3));
+  Logger.log(JSON.stringify({ok:true,originalSheetsVerified:s.tasks.length,final:s.report}));
+}
