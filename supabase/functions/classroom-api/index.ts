@@ -195,6 +195,7 @@ Deno.serve(async(req:Request)=>{
     const id=req.headers.get('x-request-id')||request._requestId||randomUUID();
     if(!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid request ID');
     const result=await execute(request,id,sha(text),!snapshot.runtime?.active,handler);
+    if(request.action==='ping'&&result?.ok)Object.assign(result,{backend:'supabase',sheetName:result.sheetName+'（Supabase）',sheetUrl:''});
     return Response.json(result,{headers:{...cors(req),'Cache-Control':'no-store','X-Request-ID':id}});
   }catch(error){
     console.error('Classroom API request failed',error instanceof Error?error.message:'Error');

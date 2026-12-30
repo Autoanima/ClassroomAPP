@@ -43,3 +43,16 @@ function verifyFinalClassroomSource(){
   p.setProperty('MIGRATION_FREEZE_UNTIL',String(Date.now()+10*60e3));
   Logger.log(JSON.stringify({ok:true,originalSheetsVerified:s.tasks.length,final:s.report}));
 }
+
+function verifyClassroomCutover(){
+  const p=PropertiesService.getScriptProperties(),next=p.getProperty('SUPABASE_ACTIVE_API_URL');
+  if(!next)throw new Error('舊入口尚未轉接');
+  const old='https://script.google.com/macros/s/AKfycbxx3fbtNORxbXP7M0pywVkVNcDi9vKiqggLWVckq6xJlbVOTx9-btsNRDXFgmj749VLFQ/exec';
+  const results=[];
+  for(const action of ['ping','getStudents','getRoster','getSeats']){
+    const response=UrlFetchApp.fetchAll([old,next].map(url=>({url:url,method:'post',contentType:'application/json',payload:JSON.stringify({action:action,token:CONFIG.TOKEN}),muteHttpExceptions:true})));
+    const bodies=response.map(r=>JSON.parse(r.getContentText()));
+    results.push({action:action,ok:response.every(r=>r.getResponseCode()===200)&&bodies.every(x=>x.ok)&&migrationValueHash(bodies[0])===migrationValueHash(bodies[1])&&(action!=='ping'||bodies[0].backend==='supabase')});
+  }
+  Logger.log(JSON.stringify({passed:results.filter(x=>x.ok).length,total:results.length,oldEntryForwarding:results[0].ok,results:results}));
+}
