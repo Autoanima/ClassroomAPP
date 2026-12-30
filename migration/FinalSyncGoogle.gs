@@ -83,8 +83,9 @@ function performFinalClassroomSync(){
         state.expected.push(expected);if(task.changed)state.changedSheets++;save();
       }
       while(task.changed&&task.row<values.length&&Date.now()<deadline){
-        const end=Math.min(task.row+250,values.length);
-        send('sheet','sheet:'+id+':'+task.row,{spreadsheetId:task.book,spreadsheetName:task.bookName,sheetId:task.sheet,sheetName:task.name,timezone:task.timezone,capturedAt:state.createdAt,startRow:task.row+1,totalRows:values.length,totalColumns:values[0].length,values:values.slice(task.row,end)});
+        let end=Math.min(task.row+1000,values.length);
+        while(end>task.row+1&&JSON.stringify(values.slice(task.row,end)).length>750000)end=Math.max(task.row+1,Math.floor((task.row+end)/2));
+        send('sheet','sheet:'+id+':'+task.row+':'+end,{spreadsheetId:task.book,spreadsheetName:task.bookName,sheetId:task.sheet,sheetName:task.name,timezone:task.timezone,capturedAt:state.createdAt,startRow:task.row+1,totalRows:values.length,totalColumns:values[0].length,values:values.slice(task.row,end)});
         task.row=end;save();
       }
       if(!task.changed||task.row>=values.length){
@@ -117,7 +118,8 @@ function performFinalClassroomSync(){
         const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(b=>('0'+(b&255).toString(16)).slice(-2)).join('');
         if(result.checksum!==hash)throw new Error('最終檔案雜湊不一致');state.changedFiles++;
       }
-      state.file++;save();
+      state.file++;
+      if(state.file%25===0||Date.now()>=deadline||state.file>=state.files.length)save();
     }else if(state.stage==='verify'){
       if(state.verify<state.expected.length){
         const expected=state.expected[state.verify];if(!send('verifySheet','verify:'+expected.id,expected).match)throw new Error('最終工作表內容不一致');state.verify++;save();continue;
