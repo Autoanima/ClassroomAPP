@@ -4,7 +4,7 @@ const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const digest=async(bytes:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
 async function rest(path:string,method='GET',body?:unknown){
   const r=await fetch(base+'/rest/v1/'+path,{method,headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  if(!r.ok)throw Error('Database operation failed');
+  if(!r.ok){let code='unknown';try{code=(await r.json()).code||code;}catch{}throw Error('Database operation failed: '+r.status+' '+code);}
   return r.status===204?null:await r.json();
 }
 Deno.serve(async(req:Request)=>{
@@ -37,12 +37,13 @@ Deno.serve(async(req:Request)=>{
       return Response.json({ok:true,alreadyImported:true,checksum,bytes:raw.length});
     }
     const upload=await fetch(base+'/storage/v1/object/classroom-private/'+path,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':binary?payload.mime:'application/json','x-upsert':'true'},body:raw});
-    if(!upload.ok)throw Error('Private archive upload failed');
+    if(!upload.ok)throw Error('Private archive upload failed: '+upload.status);
     const result=await rest('rpc/migration_apply_chunk','POST',{p_run:run,p_key:key,p_kind:kind,p_payload:binary?{id:payload.id,mime:payload.mime}:payload,p_checksum:checksum,p_path:path,p_bytes:raw.length});
     return Response.json({...result,checksum,bytes:raw.length});
   }catch(error){
     // Responses contain no source rows, account identifiers, or credentials.
-    console.error('Migration chunk rejected',error instanceof Error?error.name:'Error');
-    return Response.json({ok:false,error:'Import failed; retry this chunk or inspect the private migration log.'},{status:400});
+    console.error('Migration chunk rejected',error instanceof Error?error.message:'Error');
+    const message=error instanceof Error&&/^(Invalid|Missing|Database operation failed|Private archive upload failed)/.test(error.message)?error.message:'Import failed; retry this chunk or inspect the private migration log.';
+    return Response.json({ok:false,error:message},{status:400});
   }
 });
