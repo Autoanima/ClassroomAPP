@@ -37,3 +37,19 @@ test('final sync bounds large Chinese payloads and saves an exact continuation p
   assert.equal(request.payload.startRow,251);
   assert.ok(saved.tasks[0].row>250&&saved.tasks[0].row<1250);
 });
+
+test('unchanged files resume from a saved offset and checkpoint before the worker deadline',()=>{
+  let now=1000,saved;
+  const files=Array.from({length:1469},(_,i)=>({id:String(i),mime:'image/jpeg',modified:'2026-12-30T00:00:00Z',size:10}));
+  const state={stage:'files',file:550,files,tasks:[],expected:[]};
+  const p={SUPABASE_FINAL_STATE_ID:'state',SUPABASE_IMPORT_CONFIG:'{}',CLASSROOM_SUPABASE_BACKUP_STATE_ID:'backup',MIGRATION_FREEZE_UNTIL:'999999'};
+  class TestDate extends Date{static now(){return now;}}
+  const context=vm.createContext({Date:TestDate,Logger:{log(){}},PropertiesService:{getScriptProperties:()=>({getProperty:k=>p[k],setProperty:(k,v)=>p[k]=v})},
+    DriveApp:{getFileById:id=>({getBlob:()=>({getDataAsString:()=>JSON.stringify(id==='state'?state:{files})}),setContent:text=>{saved=JSON.parse(text);now=50000;}})}
+  });
+  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../migration/FinalSyncGoogle.gs'),'utf8'),context);
+  vm.runInContext('performFinalClassroomSync()',context);
+  assert.equal(saved.file,600);
+  assert.equal(saved.stage,'files');
+  assert.deepEqual(saved.files,files);
+});

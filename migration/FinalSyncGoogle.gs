@@ -119,7 +119,7 @@ function performFinalClassroomSync(){
         if(result.checksum!==hash)throw new Error('最終檔案雜湊不一致');state.changedFiles++;
       }
       state.file++;
-      if(state.file%25===0||Date.now()>=deadline||state.file>=state.files.length)save();
+      if(state.file%200===0||Date.now()>=deadline||state.file>=state.files.length)save();
     }else if(state.stage==='verify'){
       if(state.verify<state.expected.length){
         const expected=state.expected[state.verify];if(!send('verifySheet','verify:'+expected.id,expected).match)throw new Error('最終工作表內容不一致');state.verify++;save();continue;
