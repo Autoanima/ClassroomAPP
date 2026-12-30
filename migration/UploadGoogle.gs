@@ -49,17 +49,18 @@ function uploadClassroomToSupabase() {
     }else if(state.stage==='files'){
       if(state.file>=backup.files.length){state.stage='archives';state.archive=state.archive||0;save();continue;}
       let next=state.file;
-      const batch=[];
-      while(next<backup.files.length&&batch.length<8&&Date.now()<deadline){
+      const candidates=[];let plannedBytes=0;
+      while(next<backup.files.length&&candidates.length<24&&plannedBytes<4*1024*1024&&Date.now()<deadline){
         const f=backup.files[next++];
         if(f.mime==='application/vnd.google-apps.spreadsheet')continue;
         if(f.mime.indexOf('application/vnd.google-apps.')===0)throw new Error('需另外處理 Google 原生檔案格式：'+f.mime);
-        const original=DriveApp.getFileById(f.id);
-        if(original.getLastUpdated().toISOString()!==f.modified||original.getSize()!==f.size)throw new Error('來源檔案在備份後有變動，請重新核對');
-        const bytes=original.getBlob().getBytes();
-        const checksum=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
-        batch.push({checksum:checksum,request:{url:cfg.url,method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+cfg.token,'x-migration-run':cfg.run},payload:JSON.stringify({kind:'file',key:'file:'+f.id,payload:{id:f.id,mime:f.mime,data:Utilities.base64Encode(bytes)}}),muteHttpExceptions:true}});
+        candidates.push(f);plannedBytes+=f.size;
       }
+      const batch=downloadMigrationFiles(candidates).map(item=>{
+        const f=item.file,bytes=item.bytes;
+        const checksum=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+(x&255).toString(16)).slice(-2)).join('');
+        return{checksum:checksum,request:{url:cfg.url,method:'post',contentType:'application/json',headers:{Authorization:'Bearer '+cfg.token,'x-migration-run':cfg.run},payload:JSON.stringify({kind:'file',key:'file:'+f.id,payload:{id:f.id,mime:f.mime,data:Utilities.base64Encode(bytes)}}),muteHttpExceptions:true}};
+      });
       if(batch.length){
         const replies=UrlFetchApp.fetchAll(batch.map(x=>x.request));
         const results=replies.map((r,i)=>{const result=JSON.parse(r.getContentText());if(r.getResponseCode()!==200||!result.ok||result.checksum!==batch[i].checksum)throw new Error('檔案匯入或雜湊核對失敗');return result;});
@@ -86,6 +87,22 @@ function uploadClassroomToSupabase() {
   }
   Logger.log(JSON.stringify({stage:state.stage,sheets:state.sheet,totalSheets:backup.sheets.length,fileCursor:state.file,totalFiles:backup.files.length,uploadedFiles:state.uploadedFiles,uploadedBytes:state.uploadedBytes}));
   return state;
+}
+
+/** Uses the script's existing Drive permission. If the Drive REST API is not
+ * enabled, the normal authorized DriveApp reader remains available.
+ */
+function downloadMigrationFiles(files){
+  if(!files.length)return[];
+  const token=ScriptApp.getOAuthToken();
+  const request=(file,suffix)=>({url:'https://www.googleapis.com/drive/v3/files/'+encodeURIComponent(file.id)+suffix,headers:{Authorization:'Bearer '+token},muteHttpExceptions:true});
+  const metadata=UrlFetchApp.fetchAll(files.map(f=>request(f,'?fields=id,size,modifiedTime')));
+  if(metadata.every(r=>r.getResponseCode()===200)){
+    metadata.forEach((r,i)=>{const m=JSON.parse(r.getContentText()),f=files[i];if(Number(m.size)!==f.size||Date.parse(m.modifiedTime)!==Date.parse(f.modified))throw new Error('來源檔案在備份後有變動，請重新核對');});
+    const responses=UrlFetchApp.fetchAll(files.map(f=>request(f,'?alt=media')));
+    if(responses.every(r=>r.getResponseCode()===200))return responses.map((r,i)=>({file:files[i],bytes:r.getBlob().getBytes()}));
+  }
+  return files.map(f=>{const original=DriveApp.getFileById(f.id);if(original.getLastUpdated().toISOString()!==f.modified||original.getSize()!==f.size)throw new Error('來源檔案在備份後有變動，請重新核對');return{file:f,bytes:original.getBlob().getBytes()};});
 }
 
 /** Temporary migration worker removes itself on completion or repeated errors. */

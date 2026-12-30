@@ -21,7 +21,7 @@ export function parseRange(args,maxRows=1000,maxColumns=26){
   return {row,col,rows:lastRow-row+1,cols:lastCol-col+1};
 }
 class Range {
-  constructor(sheet,args){this.sheet=sheet;Object.assign(this,parseRange(args,sheet.getMaxRows(),sheet.getLastColumn()));}
+  constructor(sheet,args){this.sheet=sheet;Object.assign(this,parseRange(args,sheet.getMaxRows()));}
   getValues(){const data=this.sheet.data();return Array.from({length:this.rows},(_,r)=>Array.from({length:this.cols},(_,c)=>(this.sheet.ctx.decodeCell||decodeCell)(data[this.row+r-1]?.[this.col+c-1]??'')));}
   getValue(){return this.getValues()[0][0];}
   getDisplayValues(){return this.getValues().map(row=>row.map(x=>x instanceof Date?this.sheet.ctx.formatDate(x,'yyyy/MM/dd HH:mm:ss'):String(x??'')));}
