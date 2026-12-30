@@ -61,7 +61,11 @@ function performFinalClassroomSync(){
       const round=state.round,folder=DriveApp.getFolderById(backup.folderId);
   const config=Object.assign({},CONFIG,{SHEET_ID:getSS().getId(),GOOGLE_SOURCE_URL:'https://script.google.com/macros/s/AKfycbxx3fbtNORxbXP7M0pywVkVNcDi9vKiqggLWVckq6xJlbVOTx9-btsNRDXFgmj749VLFQ/exec'});
   const properties=props.getProperties();Object.keys(properties).forEach(k=>{if(/^(SUPABASE_|CLASSROOM_SUPABASE_|MIGRATION_)/.test(k))delete properties[k];});
-  const settings={config:config,properties:properties,replaceProperties:true,capturedAt:state.createdAt};
+  const cache=CacheService.getScriptCache(),cacheEntries=[],keys=[];
+  arenaRows().forEach(x=>[x.a,x.b].forEach(k=>{keys.push(['ar:rd:'+x.id+':'+k,1800],['ar:pg:'+x.id+':'+k,3600]);}));
+  hwRows().forEach(x=>keys.push(['hw:remind:'+x.id,600]));
+  keys.forEach(([key,seconds])=>{const value=cache.get(key);if(value!==null)cacheEntries.push({key:key,value:value,expires_at:new Date(Date.now()+seconds*1000).toISOString()});});
+  const settings={config:config,properties:properties,cache:cacheEntries,replaceProperties:true,capturedAt:state.createdAt};
   folder.createFile('final-settings_'+round+'.json',JSON.stringify(settings),MimeType.PLAIN_TEXT);
   migrationFinalSend(cfg,'settings','final:'+round+':settings',settings);
   state.bookIds.forEach(id=>{
