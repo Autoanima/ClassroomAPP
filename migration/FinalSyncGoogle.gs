@@ -24,17 +24,8 @@ function performStartFinalClassroomSync(){
   props.setProperty('MIGRATION_FREEZE_UNTIL',String(Date.now()+10*60e3));
   triggers.forEach(t=>ScriptApp.deleteTrigger(t));
   const round=Utilities.getUuid(),folder=DriveApp.getFolderById(backup.folderId);
-  const state={round:round,stage:'sheets',createdAt:new Date().toISOString(),cursor:0,tasks:[],bookIds:backup.spreadsheetIds,expected:[],folders:[],files:[],folderQueue:[getRootFolder().getId()],folderCursor:0,seenFiles:[],manifest:0,file:0,changedSheets:0,changedFiles:0,verify:0};
+  const state={round:round,stage:'drain',drainUntil:Date.now()+6*60e3,createdAt:new Date().toISOString(),cursor:0,tasks:[],bookIds:backup.spreadsheetIds,expected:[],folders:[],files:[],folderQueue:[getRootFolder().getId()],folderCursor:0,seenFiles:[],manifest:0,file:0,changedSheets:0,changedFiles:0,verify:0};
   const linked=linkedFaceFolder();if(linked&&!state.folderQueue.includes(linked.getId()))state.folderQueue.push(linked.getId());
-  const config=Object.assign({},CONFIG,{SHEET_ID:getSS().getId(),GOOGLE_SOURCE_URL:'https://script.google.com/macros/s/AKfycbxx3fbtNORxbXP7M0pywVkVNcDi9vKiqggLWVckq6xJlbVOTx9-btsNRDXFgmj749VLFQ/exec'});
-  const properties=props.getProperties();Object.keys(properties).forEach(k=>{if(/^(SUPABASE_|CLASSROOM_SUPABASE_|MIGRATION_)/.test(k))delete properties[k];});
-  const settings={config:config,properties:properties,replaceProperties:true,capturedAt:state.createdAt};
-  folder.createFile('final-settings_'+round+'.json',JSON.stringify(settings),MimeType.PLAIN_TEXT);
-  migrationFinalSend(cfg,'settings','final:'+round+':settings',settings);
-  state.bookIds.forEach(id=>{
-    const original=SpreadsheetApp.openById(id),copy=DriveApp.getFileById(id).makeCopy('最終切換前_'+original.getName()+'_'+round,folder);
-    original.getSheets().forEach(sh=>state.tasks.push({book:id,bookName:original.getName(),timezone:original.getSpreadsheetTimeZone(),copy:copy.getId(),sheet:sh.getSheetId(),name:sh.getName(),row:0}));
-  });
   const file=folder.createFile('final-sync_'+round+'.json',JSON.stringify(state),MimeType.PLAIN_TEXT);
   props.setProperty('SUPABASE_FINAL_STATE_ID',file.getId());
   if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='continueFinalClassroomSync'))ScriptApp.newTrigger('continueFinalClassroomSync').timeBased().everyMinutes(1).create();
@@ -65,7 +56,20 @@ function performFinalClassroomSync(){
   const deadline=Date.now()+45000,send=(kind,key,value)=>migrationFinalSend(cfg,kind,'final:'+state.round+':'+key,value);
   const save=()=>stateFile.setContent(JSON.stringify(state));
   while(Date.now()<deadline&&state.stage!=='done'){
-    if(state.stage==='sheets'){
+    if(state.stage==='drain'){
+      if(Date.now()<state.drainUntil){save();break;}
+      const round=state.round,folder=DriveApp.getFolderById(backup.folderId);
+  const config=Object.assign({},CONFIG,{SHEET_ID:getSS().getId(),GOOGLE_SOURCE_URL:'https://script.google.com/macros/s/AKfycbxx3fbtNORxbXP7M0pywVkVNcDi9vKiqggLWVckq6xJlbVOTx9-btsNRDXFgmj749VLFQ/exec'});
+  const properties=props.getProperties();Object.keys(properties).forEach(k=>{if(/^(SUPABASE_|CLASSROOM_SUPABASE_|MIGRATION_)/.test(k))delete properties[k];});
+  const settings={config:config,properties:properties,replaceProperties:true,capturedAt:state.createdAt};
+  folder.createFile('final-settings_'+round+'.json',JSON.stringify(settings),MimeType.PLAIN_TEXT);
+  migrationFinalSend(cfg,'settings','final:'+round+':settings',settings);
+  state.bookIds.forEach(id=>{
+    const original=SpreadsheetApp.openById(id),copy=DriveApp.getFileById(id).makeCopy('最終切換前_'+original.getName()+'_'+round,folder);
+    original.getSheets().forEach(sh=>state.tasks.push({book:id,bookName:original.getName(),timezone:original.getSpreadsheetTimeZone(),copy:copy.getId(),sheet:sh.getSheetId(),name:sh.getName(),row:0}));
+  });
+      state.stage='sheets';save();
+    }else if(state.stage==='sheets'){
       if(state.cursor>=state.tasks.length){state.stage='scan';save();continue;}
       const task=state.tasks[state.cursor],sh=SpreadsheetApp.openById(task.copy).getSheetByName(task.name),range=sh.getDataRange();
       const values=range.getValues().map(r=>r.map(encodeMigrationCell)),id=task.book+':'+task.sheet;
