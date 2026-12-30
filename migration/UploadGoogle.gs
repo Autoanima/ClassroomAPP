@@ -47,7 +47,7 @@ function uploadClassroomToSupabase() {
       if(state.manifest>=backup.files.length)state.stage='files';
       save();
     }else if(state.stage==='files'){
-      if(state.file>=backup.files.length){state.stage='archives';state.archive=state.archive||0;save();continue;}
+      if(state.file>=backup.files.length){state.stage='thumbnails';state.thumbnail=state.thumbnail||0;save();continue;}
       let next=state.file;
       const candidates=[];let plannedBytes=0;
       while(next<backup.files.length&&candidates.length<24&&plannedBytes<4*1024*1024&&Date.now()<deadline){
@@ -67,6 +67,13 @@ function uploadClassroomToSupabase() {
         state.uploadedFiles+=results.length;state.uploadedBytes+=results.reduce((n,x)=>n+x.bytes,0);
       }
       state.file=next;save();
+    }else if(state.stage==='thumbnails'){
+      const folderIds=[linkedFaceFolder(),getFaceFolder()].filter(Boolean).map(f=>f.getId());
+      const targets=backup.files.filter(f=>folderIds.includes(f.folderId)&&/^image\//.test(f.mime)&&f.size>80000);
+      if(state.thumbnail>=targets.length){state.stage='archives';state.archive=state.archive||0;save();continue;}
+      const f=targets[state.thumbnail],blob=DriveApp.getFileById(f.id).getThumbnail();
+      if(blob)send('thumbnail','thumbnail:'+f.id,{id:f.id,mime:blob.getContentType(),data:Utilities.base64Encode(blob.getBytes())});
+      state.thumbnail++;save();
     }else if(state.stage==='archives'){
       if(state.archive>=backup.sheets.length){state.stage='done';save();continue;}
       const meta=backup.sheets[state.archive],sheet=JSON.parse(DriveApp.getFileById(meta.exportId).getBlob().getDataAsString('UTF-8'));

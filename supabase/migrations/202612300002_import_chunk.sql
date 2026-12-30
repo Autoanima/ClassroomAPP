@@ -40,6 +40,9 @@ begin
     if not found then raise exception 'File is absent from manifest'; end if;
   elsif p_kind='archive' then
     null; -- Complete original workbook metadata is retained in private Storage.
+  elsif p_kind='thumbnail' then
+    update public.app_files set thumbnail_path=p_path,thumbnail_mime=p_payload->>'mime' where id=p_payload->>'id';
+    if not found then raise exception 'Thumbnail file is absent from manifest'; end if;
   else raise exception 'Invalid import kind'; end if;
   insert into public.migration_objects(run_id,object_key,kind,checksum,storage_path,bytes)
   values(p_run,p_key,p_kind,p_checksum,p_path,p_bytes)

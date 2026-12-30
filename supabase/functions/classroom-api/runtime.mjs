@@ -7,7 +7,7 @@ export function createRuntime(snapshot,loaded,identity){
   let uuidIndex=0,randomIndex=0;
   const ctx={
     config:clone(snapshot.config),properties:clone(snapshot.properties),books:clone(snapshot.books),sheets:clone(snapshot.sheets),folders:clone(snapshot.folders),files:clone(snapshot.files),
-    grids:new Map([...loaded.sheets].map(([key,rows])=>[key,clone(rows)])),blobs:new Map(loaded.blobs),
+    grids:new Map(loaded.sheets),ownedGrids:new Set(),blobs:new Map(loaded.blobs),thumbnails:new Map(loaded.thumbnails||[]),
     Date:DateClass,dirtySheets:new Set(),dirtyFiles:new Set(),dirtyProperties:new Set(),deletedProperties:new Set(),newSheets:[],newBooks:[],newFolders:[],newFiles:new Set(),
     need:(kind,id)=>pending.set(kind+':'+id,{kind,id}),
     uuid:()=>identity.uuids[uuidIndex++]||(identity.uuids[uuidIndex-1]=identity.newUuid()),
@@ -16,6 +16,13 @@ export function createRuntime(snapshot,loaded,identity){
     fileUrl:id=>'__CLASSROOM_FILE__'+id+'__',
     bookUrl:id=>'__CLASSROOM_BOOK__'+id+'__',
     folderUrl:id=>'https://drive.google.com/drive/folders/'+encodeURIComponent(id),
+  };
+  ctx.mutableGrid=id=>{
+    if(!ctx.ownedGrids.has(id)){
+      ctx.grids.set(id,(ctx.grids.get(id)||[]).map(row=>row.slice()));
+      ctx.ownedGrids.add(id);
+    }
+    return ctx.grids.get(id);
   };
   const props={
     getProperty:key=>Object.hasOwn(ctx.properties,key)?ctx.properties[key]:null,

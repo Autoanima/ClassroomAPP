@@ -69,7 +69,7 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
   const identity={now:Date.now(),uuids:[] as string[],randoms:[] as number[],newUuid:randomUUID,newRandom:Math.random};
   for(let conflict=0;conflict<5;conflict++){
     const snapshot=await rpc('classroom_snapshot');
-    const loaded={sheets:new Map(),blobs:new Map(),urls:new Map()};
+    const loaded={sheets:new Map(),blobs:new Map(),thumbnails:new Map(),urls:new Map()};
     for(let pass=0;pass<30;pass++){
       const runtime=createRuntime(snapshot,loaded,identity),result=runtime.run(request);
       if(runtime.pending.size){
@@ -78,11 +78,12 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
             const rows=await rpc('classroom_read_sheet',{p_id:dep.id}),grid:any[]=[];
             for(const row of rows){while(grid.length<row.row)grid.push([]);grid[row.row-1]=row.cells;}
             loaded.sheets.set(dep.id,grid);
-          }else if(dep.kind==='blob'){
+          }else if(dep.kind==='blob'||dep.kind==='thumbnail'){
             const file=snapshot.files.find((f:any)=>f.id===dep.id);
-            if(!file?.storage_path)throw Error('Referenced file has not been migrated');
-            const response=await storage(file.storage_path);
-            loaded.blobs.set(dep.id,new BlobValue(new Uint8Array(await response.arrayBuffer()),file.mime,file.name));
+            const path=dep.kind==='thumbnail'?file?.thumbnail_path:file?.storage_path;
+            if(!path)throw Error('Referenced file has not been migrated');
+            const response=await storage(path);
+            (dep.kind==='thumbnail'?loaded.thumbnails:loaded.blobs).set(dep.id,new BlobValue(new Uint8Array(await response.arrayBuffer()),dep.kind==='thumbnail'?(file.thumbnail_mime||file.mime):file.mime,file.name));
           }else if(dep.kind==='url'){
             const {url,options}=JSON.parse(dep.id),host=new URL(url).hostname;
             if(!['autoanima.github.io','query1.finance.yahoo.com','www.twse.com.tw'].includes(host))throw Error('Unapproved external data provider');

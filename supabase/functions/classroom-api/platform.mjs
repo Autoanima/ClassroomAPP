@@ -1,6 +1,7 @@
 import {createHash,createHmac} from 'node:crypto';
 import {Buffer} from 'node:buffer';
 const NativeDate=Date;
+const formatters=new Map(),datePartsCache=new Map();
 const signed=bytes=>Array.from(bytes,x=>x>127?x-256:x);
 const buffer=value=>typeof value==='string'?Buffer.from(value,'utf8'):Buffer.from(value.map?value.map(x=>x&255):value);
 export class BlobValue {
@@ -14,7 +15,14 @@ export class BlobValue {
 export function formatDate(value,timezone,pattern){
   const date=new NativeDate(value);
   if(!Number.isFinite(+date))throw Error('Invalid date');
-  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date).map(x=>[x.type,x.value]));
+  const cacheKey=timezone+':'+date.getTime();
+  let parts=datePartsCache.get(cacheKey);
+  if(!parts){
+    if(!formatters.has(timezone))formatters.set(timezone,new Intl.DateTimeFormat('en-CA',{timeZone:timezone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}));
+    parts=Object.fromEntries(formatters.get(timezone).formatToParts(date).map(x=>[x.type,x.value]));
+    datePartsCache.set(cacheKey,parts);
+    if(datePartsCache.size>4096)datePartsCache.delete(datePartsCache.keys().next().value);
+  }
   const day=new NativeDate(NativeDate.UTC(+parts.year,+parts.month-1,+parts.day)).getUTCDay();
   const tokens={yyyy:parts.year,MM:parts.month,dd:parts.day,HH:parts.hour,mm:parts.minute,ss:parts.second,SSS:String(date.getUTCMilliseconds()).padStart(3,'0'),M:String(+parts.month),d:String(+parts.day),u:String(day||7)};
   return pattern.replace(/'([^']*)'|yyyy|SSS|MM|dd|HH|mm|ss|M|d|u/g,(m,quoted)=>quoted??tokens[m]);
@@ -77,7 +85,7 @@ export function driveService(ctx){
       getLastUpdated:()=>new ctx.Date(f.source_modified_at),getDescription:()=>f.description||'',
       getUrl:()=>ctx.fileUrl(f.id),
       getBlob(){const blob=ctx.blobs.get(f.id);if(!blob){ctx.need('blob',f.id);return new BlobValue([],f.mime,f.name);}return blob;},
-      getThumbnail(){return ctx.thumbnails?.get(f.id)||value.getBlob();},
+      getThumbnail(){if(!f.thumbnail_path)return value.getBlob();if(!ctx.thumbnails?.has(f.id)){ctx.need('thumbnail',f.id);return new BlobValue([],f.thumbnail_mime||f.mime,f.name);}return ctx.thumbnails.get(f.id);},
       setTrashed(trashed){f.trashed=!!trashed;ctx.dirtyFiles.add(id);return value;},
       setDescription(text){f.description=String(text);ctx.dirtyFiles.add(id);return value;},
       setSharing(){return value;},setShareableByEditors(){return value;},

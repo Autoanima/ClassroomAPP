@@ -27,7 +27,8 @@ class Range {
   getDisplayValues(){return this.getValues().map(row=>row.map(x=>x instanceof Date?this.sheet.ctx.formatDate(x,'yyyy/MM/dd HH:mm:ss'):String(x??'')));}
   setValues(values){
     if(values.length!==this.rows||values.some(r=>!Array.isArray(r)||r.length!==this.cols))throw Error('Range size does not match values');
-    const data=this.sheet.data();let changed=false;
+    this.sheet.data();
+    const data=this.sheet.ctx.mutableGrid?this.sheet.ctx.mutableGrid(this.sheet.id):this.sheet.data();let changed=false;
     values.forEach((row,r)=>row.forEach((value,c)=>{
       const ri=this.row+r-1,ci=this.col+c-1,cell=encodeCell(literal(value));
       if(JSON.stringify(data[ri]?.[ci]??'')===JSON.stringify(cell))return;
@@ -64,8 +65,8 @@ class Sheet {
   clear(){this.ctx.grids.set(this.id,[]);this.ctx.dirtySheets.add(this.id);return this;}
   clearContent(){return this.clear();}
   deleteRow(row){return this.deleteRows(row,1);}
-  deleteRows(row,count){this.data().splice(row-1,count);this.ctx.dirtySheets.add(this.id);return this;}
-  insertRowsAfter(row,count){this.data().splice(row,0,...Array.from({length:count},()=>[]));this.ctx.dirtySheets.add(this.id);return this;}
+  deleteRows(row,count){this.data();(this.ctx.mutableGrid?this.ctx.mutableGrid(this.id):this.data()).splice(row-1,count);this.ctx.dirtySheets.add(this.id);return this;}
+  insertRowsAfter(row,count){this.data();(this.ctx.mutableGrid?this.ctx.mutableGrid(this.id):this.data()).splice(row,0,...Array.from({length:count},()=>[]));this.ctx.dirtySheets.add(this.id);return this;}
   getImages(){return [];}
   insertImage(){throw Error('Spreadsheet image controls must be replaced by app controls');}
 }

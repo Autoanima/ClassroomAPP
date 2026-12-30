@@ -2611,7 +2611,7 @@ function mailRows() {
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, HEAD_MAIL.length).getValues()
     .filter(r => r[0] instanceof Date)
-    .map((r, i) => ({ row: i + 2, t: r[0].getTime(), time: Utilities.formatDate(r[0], CONFIG.TIMEZONE, 'MM/dd HH:mm'), from: String(r[1]), to: String(r[2]), text: String(r[3]), id: String(r[4]), del: !!r[5] }));
+    .map((r, i) => ({ row: i + 2, t: r[0].getTime(), get time() { return Utilities.formatDate(r[0], CONFIG.TIMEZONE, 'MM/dd HH:mm'); }, from: String(r[1]), to: String(r[2]), text: String(r[3]), id: String(r[4]), del: !!r[5] }));
 }
 /** 收件人刪除一封信：App 上不再顯示（試算表留著紀錄，導師還是看得到） */
 function delMail(who, id) {
