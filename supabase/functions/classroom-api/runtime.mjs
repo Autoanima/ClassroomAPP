@@ -44,7 +44,11 @@ export function createRuntime(snapshot,loaded,identity){
   function changes(request){return{
     actor:request.sid?'authenticated-user':'teacher',action:request.action,
     books:ctx.newBooks,newSheets:ctx.newSheets,
-    sheets:[...ctx.dirtySheets].map(id=>({id,rows:ctx.grids.get(id)||[]})),
+    sheets:[...ctx.dirtySheets].map(id=>{
+      const rows=ctx.grids.get(id)||[],before=loaded.sheets.get(id)||[];
+      return{id,length:rows.length,removeFrom:rows.length<before.length?rows.length+1:null,
+        upserts:rows.flatMap((cells,index)=>JSON.stringify(cells)!==JSON.stringify(before[index])?[{index:index+1,cells}]:[])};
+    }),
     properties:Object.fromEntries([...ctx.dirtyProperties].map(key=>[key,ctx.properties[key]])),deletedProperties:[...ctx.deletedProperties],
     folders:ctx.newFolders,files:[...ctx.dirtyFiles].map(id=>ctx.files.find(f=>f.id===id)),
   };}

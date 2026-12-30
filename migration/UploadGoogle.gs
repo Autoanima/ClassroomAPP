@@ -47,7 +47,7 @@ function uploadClassroomToSupabase() {
       if(state.manifest>=backup.files.length)state.stage='files';
       save();
     }else if(state.stage==='files'){
-      if(state.file>=backup.files.length){state.stage='done';save();continue;}
+      if(state.file>=backup.files.length){state.stage='archives';state.archive=state.archive||0;save();continue;}
       let next=state.file;
       const batch=[];
       while(next<backup.files.length&&batch.length<8&&Date.now()<deadline){
@@ -66,6 +66,22 @@ function uploadClassroomToSupabase() {
         state.uploadedFiles+=results.length;state.uploadedBytes+=results.reduce((n,x)=>n+x.bytes,0);
       }
       state.file=next;save();
+    }else if(state.stage==='archives'){
+      if(state.archive>=backup.sheets.length){state.stage='done';save();continue;}
+      const meta=backup.sheets[state.archive],sheet=JSON.parse(DriveApp.getFileById(meta.exportId).getBlob().getDataAsString('UTF-8'));
+      const copyId=meta.spreadsheetId===backup.spreadsheetIds[0]?backup.databaseCopyId:backup.tasks.find(t=>t.kind==='spreadsheet'&&t.id===meta.spreadsheetId).copyId;
+      const frozenSheet=SpreadsheetApp.openById(copyId).getSheetByName(sheet.sheetName);
+      const rich=frozenSheet.getDataRange().getRichTextValues(),links=[];
+      rich.forEach((row,r)=>row.forEach((cell,c)=>{
+        if(!cell)return;
+        let offset=0;const runs=[];
+        cell.getRuns().forEach(run=>{const text=run.getText(),url=run.getLinkUrl();if(url)runs.push({start:offset,end:offset+text.length,url:url,text:text});offset+=text.length;});
+        if(runs.length)links.push({row:r+1,column:c+1,text:cell.getText(),runs:runs});
+      }));
+      sheet.richTextLinks=links;
+      const blob=Utilities.gzip(Utilities.newBlob(JSON.stringify(sheet),MimeType.PLAIN_TEXT,'sheet.json'));
+      send('archive','archive:'+sheet.spreadsheetId+':'+sheet.sheetId,{id:sheet.spreadsheetId+':'+sheet.sheetId,mime:'application/gzip',data:Utilities.base64Encode(blob.getBytes())});
+      state.archive++;save();
     }
   }
   Logger.log(JSON.stringify({stage:state.stage,sheets:state.sheet,totalSheets:backup.sheets.length,fileCursor:state.file,totalFiles:backup.files.length,uploadedFiles:state.uploadedFiles,uploadedBytes:state.uploadedBytes}));

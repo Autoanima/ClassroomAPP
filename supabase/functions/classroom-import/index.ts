@@ -20,16 +20,17 @@ Deno.serve(async(req:Request)=>{
     const body=JSON.parse(new TextDecoder().decode(bytes)),kind=body.kind,key=body.key;
     if(typeof key!=='string'||!/^[\w.:-]{1,240}$/.test(key))throw Error('Invalid object key');
     const payload=validatePayload(kind,body.payload);
-    const raw=kind==='file'?Uint8Array.from(atob(payload.data),c=>c.charCodeAt(0)):new TextEncoder().encode(JSON.stringify(payload));
+    const binary=kind==='file'||kind==='archive';
+    const raw=binary?Uint8Array.from(atob(payload.data),c=>c.charCodeAt(0)):new TextEncoder().encode(JSON.stringify(payload));
     const checksum=await digest(raw),path=run+'/'+key;
     const existing=await rest('migration_objects?select=checksum&run_id=eq.'+run+'&object_key=eq.'+encodeURIComponent(key));
     if(existing.length){
       if(existing[0].checksum!==checksum)return Response.json({ok:false,error:'Source changed for existing chunk'},{status:409});
       return Response.json({ok:true,alreadyImported:true,checksum,bytes:raw.length});
     }
-    const upload=await fetch(base+'/storage/v1/object/classroom-private/'+path,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':kind==='file'?payload.mime:'application/json','x-upsert':'true'},body:raw});
+    const upload=await fetch(base+'/storage/v1/object/classroom-private/'+path,{method:'POST',headers:{apikey:service,Authorization:'Bearer '+service,'Content-Type':binary?payload.mime:'application/json','x-upsert':'true'},body:raw});
     if(!upload.ok)throw Error('Private archive upload failed');
-    const result=await rest('rpc/migration_apply_chunk','POST',{p_run:run,p_key:key,p_kind:kind,p_payload:kind==='file'?{id:payload.id}:payload,p_checksum:checksum,p_path:path,p_bytes:raw.length});
+    const result=await rest('rpc/migration_apply_chunk','POST',{p_run:run,p_key:key,p_kind:kind,p_payload:binary?{id:payload.id}:payload,p_checksum:checksum,p_path:path,p_bytes:raw.length});
     return Response.json({...result,checksum,bytes:raw.length});
   }catch(error){
     // Responses contain no source rows, account identifiers, or credentials.

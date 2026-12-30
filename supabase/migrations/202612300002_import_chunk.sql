@@ -38,6 +38,8 @@ begin
   elsif p_kind='file' then
     update public.app_files set storage_path=p_path,checksum=p_checksum,migrated_at=now() where id=p_payload->>'id';
     if not found then raise exception 'File is absent from manifest'; end if;
+  elsif p_kind='archive' then
+    null; -- Complete original workbook metadata is retained in private Storage.
   else raise exception 'Invalid import kind'; end if;
   insert into public.migration_objects(run_id,object_key,kind,checksum,storage_path,bytes)
   values(p_run,p_key,p_kind,p_checksum,p_path,p_bytes)

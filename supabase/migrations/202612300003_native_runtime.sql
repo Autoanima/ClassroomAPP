@@ -52,10 +52,13 @@ begin
   end loop;
   for item in select value from jsonb_array_elements(p_changes->'sheets') loop
     v_sheet_id := item->>'id';
-    delete from public.app_rows r where r.sheet_id=v_sheet_id;
+    if item->>'removeFrom' is not null then
+      delete from public.app_rows r where r.sheet_id=v_sheet_id and r.row_index >= (item->>'removeFrom')::int;
+    end if;
     insert into public.app_rows(sheet_id,row_index,cells)
-    select v_sheet_id,ordinality::int,value from jsonb_array_elements(item->'rows') with ordinality;
-    update public.app_sheets set revision=revision+1,source_rows=jsonb_array_length(item->'rows') where id=v_sheet_id;
+    select v_sheet_id,(value->>'index')::int,value->'cells' from jsonb_array_elements(item->'upserts')
+    on conflict(sheet_id,row_index) do update set cells=excluded.cells;
+    update public.app_sheets set revision=revision+1,source_rows=(item->>'length')::int where id=v_sheet_id;
   end loop;
   insert into public.app_properties(key,value)
   select key,value from jsonb_each_text(p_changes->'properties') on conflict(key) do update set value=excluded.value,revision=public.app_properties.revision+1;

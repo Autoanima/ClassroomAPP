@@ -65,7 +65,7 @@ function resolveLinks(result:unknown,snapshot:any){
   const walk=(v:any):any=>typeof v==='string'?string(v):Array.isArray(v)?v.map(walk):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,walk(x)])):v;
   return walk(result);
 }
-async function execute(request:any,requestId:string,fingerprint:string){
+async function execute(request:any,requestId:string,fingerprint:string,preview=false){
   const identity={now:Date.now(),uuids:[] as string[],randoms:[] as number[],newUuid:randomUUID,newRandom:Math.random};
   for(let conflict=0;conflict<5;conflict++){
     const snapshot=await rpc('classroom_snapshot');
@@ -91,7 +91,7 @@ async function execute(request:any,requestId:string,fingerprint:string){
           }
         }));continue;
       }
-      if(!runtime.dirty())return resolveLinks(result,snapshot);
+      if(result?.ok===false||!runtime.dirty()||preview)return resolveLinks(result,{...snapshot,properties:runtime.ctx.properties,files:runtime.ctx.files});
       for(const id of runtime.ctx.newFiles){
         const file=runtime.ctx.files.find((f:any)=>f.id===id),blob=runtime.ctx.blobs.get(id);
         file.storage_path='live/'+requestId+'/'+id;
@@ -121,7 +121,7 @@ Deno.serve(async(req:Request)=>{
     if(!request||typeof request.action!=='string')throw Error('Invalid action');
     const id=req.headers.get('x-request-id')||randomUUID();
     if(!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid request ID');
-    const result=await execute(request,id,sha(text));
+    const result=await execute(request,id,sha(text),!snapshot.runtime?.active);
     return Response.json(result,{headers:{...cors(req),'Cache-Control':'no-store','X-Request-ID':id}});
   }catch(error){
     console.error('Classroom API request failed',error instanceof Error?error.message:'Error');
