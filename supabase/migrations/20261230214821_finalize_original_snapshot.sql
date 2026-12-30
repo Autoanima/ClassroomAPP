@@ -75,3 +75,5 @@ begin
 end $$;
 revoke all on function public.migration_apply_chunk(uuid,text,text,jsonb,text,text,bigint) from public,anon,authenticated;
 grant execute on function public.migration_apply_chunk(uuid,text,text,jsonb,text,text,bigint) to service_role;
+
+

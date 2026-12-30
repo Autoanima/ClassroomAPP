@@ -27,3 +27,5 @@ select cron.schedule('classroom-duty-hourly','5 * * * *',$$select public.classro
 select cron.schedule('classroom-cadre-hourly','10 * * * *',$$select public.classroom_dispatch('weeklyCadreTick');$$);
 revoke all on schema net from public,anon,authenticated;
 revoke all on all tables in schema net from public,anon,authenticated;
+
+

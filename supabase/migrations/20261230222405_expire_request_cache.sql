@@ -14,3 +14,5 @@ begin
     body:=jsonb_build_object('action','_systemTick','handler',p_handler),timeout_milliseconds:=60000);
 end $$;
 revoke all on function public.classroom_dispatch(text) from public,anon,authenticated,service_role;
+
+

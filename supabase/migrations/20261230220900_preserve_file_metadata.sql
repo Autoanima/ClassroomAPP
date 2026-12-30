@@ -10,7 +10,7 @@ begin
   select revision into current_revision from public.app_runtime_state where id for update;
   if current_revision<>p_expected then return jsonb_build_object('committed',false,'conflict',true); end if;
   for item in select value from jsonb_array_elements(p_changes->'books') loop
-    insert into public.app_books(id,name,timezone) values(item->>'id',item->>'name',item->>'timezone') on conflict(id) do update set name=excluded.name,timezone=excluded.timezone;
+    insert into public.app_books(id,name,timezone) values(item->>'id',item->>'name',item->>'timezone');
   end loop;
   for item in select value from jsonb_array_elements(p_changes->'newSheets') loop
     insert into public.app_sheets(id,book_id,source_sheet_id,name)
@@ -44,3 +44,5 @@ begin
 end $$;
 revoke all on function public.classroom_snapshot(),public.classroom_read_sheet(text),public.classroom_commit(bigint,uuid,text,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.classroom_snapshot(),public.classroom_read_sheet(text),public.classroom_commit(bigint,uuid,text,jsonb,jsonb) to service_role;
+
+

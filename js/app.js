@@ -1039,7 +1039,7 @@
       });
       h += `</div>`;
     } else {
-      h += `<p class="empty">尚無照片。${settings.gasUrl ? '照片會壓縮後上傳到你的 Google 雲端硬碟。' : '尚未設定雲端，照片只會存在這支手機。'}</p>`;
+      h += `<p class="empty">尚無照片。${settings.gasUrl ? '照片會壓縮後上傳到班級的私人雲端空間。' : '尚未設定雲端，照片只會存在這支手機。'}</p>`;
     }
     return h;
   }
@@ -1536,7 +1536,7 @@
   }
   // 雲端同步狀態（原本上方的綠燈；現在只在有問題時於 ⚡ 旁邊出現小點，詳細在「設定」）
   const syncText = () => (TEST ? '測試模式：資料不會寫入雲端' : !settings.gasUrl ? '尚未設定雲端，紀錄只存在這支手機。'
-    : syncError ? '⚠️ 同步失敗：' + syncError + '（重試中）' : queue.length ? `還有 ${queue.length} 筆等待寫入試算表…` : '✓ 已連線到雲端，所有紀錄都已寫入試算表');
+    : syncError ? '⚠️ 同步失敗：' + syncError + '（重試中）' : queue.length ? `還有 ${queue.length} 筆等待儲存到雲端…` : '✓ 已連線到雲端，所有紀錄都已儲存');
   window.addEventListener('online', () => { flush(); retryPhotos(); });
 
   // ── 即時同步：導師和檢查幹部互相看得到檢查結果 ──
@@ -1751,7 +1751,7 @@
       <button type="button" class="btn btn--line wide" data-act="share"${TEST ? ' disabled' : ''}>${TEST ? '🧪 測試模式不能傳送 LINE 通知' : '傳送 LINE 通知'}</button>
       <button type="button" class="btn wide" data-act="copy">📋 複製訊息</button>
     </div>
-    <p id="saveStatus" class="muted small">${TEST ? '測試模式：訊息只能預覽，不會送出，也不會寫入試算表。' : '按下「傳送 LINE 通知」時，會同時把「不好」的紀錄寫入 Google 試算表。'}</p>`;
+    <p id="saveStatus" class="muted small">${TEST ? '測試模式：訊息只能預覽，不會送出，也不會儲存到雲端。' : '按下「傳送 LINE 通知」時，會同時把「不好」的紀錄儲存到班級雲端。'}</p>`;
     openSheet({ kind: 'report', R }, h);
     flush();
   }
@@ -1816,8 +1816,8 @@
   async function saveReportToSheet() {
     const st = $('#saveStatus');
     const say = t => { if (st) st.textContent = t; };
-    if (!settings.gasUrl) { say('尚未設定雲端，沒有寫入試算表。'); return; }
-    say('寫入 Google 試算表中…');
+    if (!settings.gasUrl) { say('尚未設定雲端，沒有儲存紀錄。'); return; }
+    say('儲存到班級雲端中…');
     try {
       UNITS.forEach(it => { if (state.records[it.id]) enqueue(rowsFor(it)); });
       clearTimeout(flushTimer);
@@ -1827,10 +1827,10 @@
         if (syncError) break;
       }
       if (queue.length) throw new Error(syncError || '仍有紀錄未寫入，請稍後再試');
-      say('✓ 「不好」的紀錄都已寫入 Google 試算表');
+      say('✓ 「不好」的紀錄都已儲存到班級雲端');
     } catch (e) {
-      say('✕ 寫入試算表失敗：' + e.message);
-      toast('寫入試算表失敗：' + e.message);
+      say('✕ 雲端儲存失敗：' + e.message);
+      toast('雲端儲存失敗：' + e.message);
     }
   }
 
@@ -2477,7 +2477,7 @@
       }).catch(() => { /* 用手機上的名單即可 */ });
       return;
     }
-    openSheet({ kind: 'roster' }, rosterHead() + `<p class="muted">第一次讀取雲端硬碟裡的學生名單中…<br>Google 雲端久未使用時需要 10–30 秒，請稍候。之後就會很快。</p>`);
+    openSheet({ kind: 'roster' }, rosterHead() + `<p class="muted">正在讀取班級學生名單，請稍候…</p>`);
     try {
       await loadStudents();
     } catch (e) {
@@ -2762,7 +2762,7 @@
       return;
     }
     btn.disabled = true; btn.textContent = '確認中…';
-    const slow = setTimeout(() => { $('#lockMsg').innerHTML = '<span class="muted">Google 雲端啟動中，第一次可能需要 10–30 秒…</span>'; }, 4000);
+    const slow = setTimeout(() => { $('#lockMsg').innerHTML = '<span class="muted">正在連線到班級雲端，請稍候…</span>'; }, 4000);
     try {
       // 導師：統一密碼；幹部：自己的身分證字號（首字母大小寫都可以）
       const r = await api('login', { pw });

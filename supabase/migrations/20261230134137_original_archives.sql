@@ -1,6 +1,5 @@
-alter table public.app_files add column thumbnail_mime text;
 alter table public.migration_objects drop constraint migration_objects_kind_check;
-alter table public.migration_objects add constraint migration_objects_kind_check check(kind in ('sheet','settings','manifest','file','archive','thumbnail'));
+alter table public.migration_objects add constraint migration_objects_kind_check check(kind in ('sheet','settings','manifest','file','archive'));
 create or replace function public.migration_apply_chunk(
   p_run uuid, p_key text, p_kind text, p_payload jsonb,
   p_checksum text, p_path text, p_bytes bigint
@@ -43,9 +42,6 @@ begin
     if not found then raise exception 'File is absent from manifest'; end if;
   elsif p_kind='archive' then
     null; -- Complete original workbook metadata is retained in private Storage.
-  elsif p_kind='thumbnail' then
-    update public.app_files set thumbnail_path=p_path,thumbnail_mime=p_payload->>'mime' where id=p_payload->>'id';
-    if not found then raise exception 'Thumbnail file is absent from manifest'; end if;
   else raise exception 'Invalid import kind'; end if;
   insert into public.migration_objects(run_id,object_key,kind,checksum,storage_path,bytes)
   values(p_run,p_key,p_kind,p_checksum,p_path,p_bytes)
@@ -54,3 +50,5 @@ begin
 end $$;
 revoke all on function public.migration_apply_chunk(uuid,text,text,jsonb,text,text,bigint) from public,anon,authenticated;
 grant execute on function public.migration_apply_chunk(uuid,text,text,jsonb,text,text,bigint) to service_role;
+
+

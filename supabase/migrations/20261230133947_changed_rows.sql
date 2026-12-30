@@ -1,38 +1,4 @@
-alter table public.app_files add column trashed boolean not null default false;
-alter table public.app_files add column description text not null default '';
-alter table public.app_files add column thumbnail_path text;
-create table public.app_runtime_state (
-  id boolean primary key default true check(id),
-  revision bigint not null default 0,
-  active boolean not null default false
-);
-insert into public.app_runtime_state(id) values(true);
-create table public.app_requests (
-  id uuid primary key,
-  fingerprint text not null,
-  response jsonb not null,
-  created_at timestamptz not null default now()
-);
-alter table public.app_runtime_state enable row level security;
-alter table public.app_requests enable row level security;
-revoke all on public.app_runtime_state,public.app_requests from anon,authenticated;
-grant all on public.app_runtime_state,public.app_requests to service_role;
-create function public.classroom_snapshot() returns jsonb language sql stable security invoker set search_path='' as $$
-  select jsonb_build_object(
-    'runtime',(select to_jsonb(x) from public.app_runtime_state x where id),
-    'config',(select value from public.app_config where id),
-    'properties',coalesce((select jsonb_object_agg(key,value) from public.app_properties),'{}'::jsonb),
-    'books',coalesce((select jsonb_agg(to_jsonb(b)) from public.app_books b),'[]'::jsonb),
-    'sheets',coalesce((select jsonb_agg(to_jsonb(s)) from public.app_sheets s),'[]'::jsonb),
-    'folders',coalesce((select jsonb_agg(to_jsonb(f)) from public.app_folders f),'[]'::jsonb),
-    'files',coalesce((select jsonb_agg(to_jsonb(f)) from public.app_files f),'[]'::jsonb)
-  );
-$$;
-create function public.classroom_read_sheet(p_id text) returns jsonb language sql stable security invoker set search_path='' as $$
-  select coalesce(jsonb_agg(jsonb_build_object('row',row_index,'cells',cells) order by row_index),'[]'::jsonb)
-  from public.app_rows where sheet_id=p_id;
-$$;
-create function public.classroom_commit(p_expected bigint,p_request uuid,p_fingerprint text,p_response jsonb,p_changes jsonb)
+create or replace function public.classroom_commit(p_expected bigint,p_request uuid,p_fingerprint text,p_response jsonb,p_changes jsonb)
 returns jsonb language plpgsql security invoker set search_path='' as $$
 declare current_revision bigint; previous public.app_requests; item jsonb; v_sheet_id text;
 begin
@@ -78,3 +44,5 @@ begin
 end $$;
 revoke all on function public.classroom_snapshot(),public.classroom_read_sheet(text),public.classroom_commit(bigint,uuid,text,jsonb,jsonb) from public,anon,authenticated;
 grant execute on function public.classroom_snapshot(),public.classroom_read_sheet(text),public.classroom_commit(bigint,uuid,text,jsonb,jsonb) to service_role;
+
+
