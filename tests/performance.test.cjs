@@ -109,4 +109,3 @@ test('recipient soft deletion updates the original physical row without rewritin
  const result=await runFixture(f,{action:'delMail',token:'teacher-test',id:'delete-me'});assert.equal(result.out.ok,true);assert.ok(!result.out.mails.some(m=>m.id==='delete-me'));
  const delta=result.r.changes({action:'delMail'}).sheets.find(s=>s.id==='mail'),changed=delta.upserts.find(r=>r.index===101);assert.ok(changed.cells[5]);assert.equal(changed.cells[4],'delete-me');assert.equal(delta.removeFrom,null);assert.ok(!result.requests.some(d=>d.kind==='sheet'&&d.id==='mail'));
 });
-
