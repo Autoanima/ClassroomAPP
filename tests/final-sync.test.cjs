@@ -53,3 +53,29 @@ test('unchanged files resume from a saved offset and checkpoint before the worke
   assert.equal(saved.stage,'files');
   assert.deepEqual(saved.files,files);
 });
+
+test('automatic cutover forwards first and recovers a lost activation response without reopening Google writes',()=>{
+  const state={round:'round',stage:'activate',tasks:[{}],expected:[{id:'sheet',rows:2,hash:'a'.repeat(64)}],bookIds:['book'],files:[{id:'file'}],verify:1,sourceVerify:1};
+  const p={SUPABASE_FINAL_STATE_ID:'state',SUPABASE_IMPORT_CONFIG:JSON.stringify({url:'https://example.invalid/classroom-import'}),CLASSROOM_SUPABASE_BACKUP_STATE_ID:'backup',MIGRATION_FREEZE_UNTIL:String(Date.now()+600000)};
+  let active=false,saved,attempts=0;
+  const context=vm.createContext({Logger:{log(){}},PropertiesService:{getScriptProperties:()=>({getProperty:k=>p[k],setProperty:(k,v)=>p[k]=v,deleteProperty:k=>delete p[k]})},
+    DriveApp:{getFileById:id=>({getBlob:()=>({getDataAsString:()=>JSON.stringify(id==='state'?state:{files:[]})}),setContent:text=>saved=JSON.parse(text)})},
+    ScriptApp:{getProjectTriggers:()=>[]},UrlFetchApp:{fetch:(url,options)=>{
+      if(!options)return{getContentText:()=>JSON.stringify({ok:true,active})};
+      assert.equal(p.SUPABASE_ACTIVE_API_URL,'https://example.invalid/classroom-api');
+      assert.equal(JSON.parse(options.payload).kind,'activate');attempts++;active=true;throw Error('Lost response');
+    }}
+  });
+  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../migration/FinalSyncGoogle.gs'),'utf8'),context);
+  assert.throws(()=>vm.runInContext('performFinalClassroomSync()',context),/Lost response/);
+  assert.equal(p.SUPABASE_ACTIVE_API_URL,'https://example.invalid/classroom-api');
+  vm.runInContext('performFinalClassroomSync()',context);
+  assert.equal(attempts,1);assert.equal(saved.stage,'done');assert.equal(saved.report.active,true);assert.equal(p.MIGRATION_FREEZE_UNTIL,undefined);
+});
+
+test('another final-sync trigger cannot run while its predecessor holds the script lock',()=>{
+  let attempted=false;
+  const context=vm.createContext({PropertiesService:{getScriptProperties:()=>({})},LockService:{getScriptLock:()=>({tryLock:()=>false})},DriveApp:{getFileById:()=>{attempted=true;throw Error('Concurrent worker');}}});
+  vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../migration/FinalSyncGoogle.gs'),'utf8'),context);
+  vm.runInContext('continueFinalClassroomSync()',context);assert.equal(attempted,false);
+});

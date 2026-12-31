@@ -1,4 +1,5 @@
 import {validatePayload} from './validate.mjs';
+import {activationManifest,activationGrid} from './activation.mjs';
 const base=Deno.env.get('SUPABASE_URL')!;
 const service=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const digest=async(bytes:Uint8Array)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -19,6 +20,22 @@ Deno.serve(async(req:Request)=>{
     if(bytes.length>12*1024*1024)return new Response('Chunk too large',{status:413});
     const body=JSON.parse(new TextDecoder().decode(bytes)),kind=body.kind,key=body.key;
     if(typeof key!=='string'||!/^[\w.:-]{1,240}$/.test(key))throw Error('Invalid object key');
+    if(kind==='activate'){
+      const p=body.payload,manifest=activationManifest(p),finalKey='final:'+p.round+':complete';
+      const checksum=await digest(new TextEncoder().encode(JSON.stringify(manifest)));
+      const completed=await rest('migration_objects?select=checksum&run_id=eq.'+run+'&kind=eq.finalManifest&object_key=eq.'+encodeURIComponent(finalKey));
+      if(completed.length!==1||completed[0].checksum!==checksum)throw Error('Invalid activation manifest');
+      const proof=[];
+      for(let start=0;start<p.expected.length;start+=4){
+        const batch=await Promise.all(p.expected.slice(start,start+4).map(async(expected:any)=>{
+          const snapshot=await rest('rpc/classroom_activation_sheet','POST',{p_id:expected.id}),grid=activationGrid(snapshot.rows);
+          if(grid.length!==expected.rows||await digest(new TextEncoder().encode(JSON.stringify(grid)))!==expected.hash)throw Error('Invalid activation content');
+          return{id:expected.id,fingerprint:snapshot.fingerprint};
+        }));proof.push(...batch);
+      }
+      const result=await rest('rpc/classroom_finish_import','POST',{p_run:run,p_key:finalKey,p_checksum:checksum,p_manifest:manifest,p_proof:proof});
+      return Response.json(result);
+    }
     if(kind==='verifySheet'){
       const p=body.payload;
       if(!p||typeof p.id!=='string'||!Number.isInteger(p.rows)||!/^([a-f0-9]{64})$/.test(p.hash))throw Error('Invalid verification');

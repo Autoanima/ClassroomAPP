@@ -40,15 +40,17 @@ function migrationFinalSend(cfg,kind,key,payload){
 function migrationValueHash(value){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,JSON.stringify(value),Utilities.Charset.UTF_8).map(b=>('0'+(b&255).toString(16)).slice(-2)).join('');}
 function continueFinalClassroomSync(){
   const props=PropertiesService.getScriptProperties();
+  const lock=LockService.getScriptLock();if(!lock.tryLock(1000))return;
   try{const result=performFinalClassroomSync();props.deleteProperty('SUPABASE_FINAL_ERRORS');return result;}
   catch(error){const count=Number(props.getProperty('SUPABASE_FINAL_ERRORS')||0)+1;props.setProperty('SUPABASE_FINAL_ERRORS',String(count));if(count>=3)abortClassroomFinalSync();throw error;}
+  finally{lock.releaseLock();}
 }
 function performFinalClassroomSync(){
   const props=PropertiesService.getScriptProperties(),pointer=props.getProperty('SUPABASE_FINAL_STATE_ID');
   if(!pointer)throw new Error('尚未建立最終快照');
   const stateFile=DriveApp.getFileById(pointer),state=JSON.parse(stateFile.getBlob().getDataAsString('UTF-8'));
   if(state.stage==='done'){Logger.log(JSON.stringify(state.report));return;}
-  if(Number(props.getProperty('MIGRATION_FREEZE_UNTIL')||0)<Date.now())throw new Error('同步保護已逾時，必須重新建立最終快照');
+  if(Number(props.getProperty('MIGRATION_FREEZE_UNTIL')||0)<Date.now()&&!props.getProperty('SUPABASE_ACTIVE_API_URL'))throw new Error('同步保護已逾時，必須重新建立最終快照');
   props.setProperty('MIGRATION_FREEZE_UNTIL',String(Date.now()+10*60e3));
   const cfg=JSON.parse(props.getProperty('SUPABASE_IMPORT_CONFIG'));
   const backup=JSON.parse(DriveApp.getFileById(props.getProperty('CLASSROOM_SUPABASE_BACKUP_STATE_ID')).getBlob().getDataAsString('UTF-8'));
@@ -125,8 +127,24 @@ function performFinalClassroomSync(){
         const expected=state.expected[state.verify];if(!send('verifySheet','verify:'+expected.id,expected).match)throw new Error('最終工作表內容不一致');state.verify++;save();continue;
       }
       send('finalManifest','complete',{bookIds:state.bookIds,sheetIds:state.expected.map(x=>x.id),fileIds:state.files.map(x=>x.id)});
+      state.stage='sourceVerify';state.sourceVerify=0;save();
+    }else if(state.stage==='sourceVerify'){
+      if(state.sourceVerify<state.tasks.length){
+        const task=state.tasks[state.sourceVerify],sh=SpreadsheetApp.openById(task.book).getSheetByName(task.name),expected=state.expected.find(x=>x.id===task.book+':'+task.sheet);
+        if(!sh||migrationValueHash(sh.getDataRange().getValues().map(r=>r.map(encodeMigrationCell)))!==expected.hash)throw new Error('原始工作表在快照後有變動，需重新同步');
+        state.sourceVerify++;save();continue;
+      }
+      state.stage='activate';save();
+    }else if(state.stage==='activate'){
+      const url=cfg.url.replace(/classroom-import$/,'classroom-api');
+      // Forward first: any interruption now stays on the new endpoint and cannot fork writes back to Google.
+      props.setProperty('SUPABASE_ACTIVE_API_URL',url);
+      const health=JSON.parse(UrlFetchApp.fetch(url).getContentText());
+      if(!health.active)send('activate','activate',{round:state.round,bookIds:state.bookIds,expected:state.expected,fileIds:state.files.map(x=>x.id)});
+      const confirmed=JSON.parse(UrlFetchApp.fetch(url).getContentText());if(!confirmed.ok||!confirmed.active)throw new Error('新後端尚未啟用，已保留轉接避免分岔');
+      props.deleteProperty('MIGRATION_FREEZE_UNTIL');
       state.stage='done';state.completedAt=new Date().toISOString();
-      state.report={stage:'done',sheets:state.expected.length,rows:state.expected.reduce((n,x)=>n+x.rows,0),files:state.files.length,changedSheets:state.changedSheets,changedFiles:state.changedFiles,verifiedSheets:state.verify,completedAt:state.completedAt};
+      state.report={stage:'done',active:true,forwardingOldClients:true,sheets:state.expected.length,rows:state.expected.reduce((n,x)=>n+x.rows,0),files:state.files.length,changedSheets:state.changedSheets,changedFiles:state.changedFiles,verifiedSheets:state.verify,sourceVerifiedSheets:state.sourceVerify,completedAt:state.completedAt};
       save();ScriptApp.getProjectTriggers().filter(t=>t.getHandlerFunction()==='continueFinalClassroomSync').forEach(t=>ScriptApp.deleteTrigger(t));
     }
   }

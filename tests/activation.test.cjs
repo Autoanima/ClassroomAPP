@@ -1,0 +1,5 @@
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const load=import('../supabase/functions/classroom-import/activation.mjs');
+const payload=()=>({round:'00000000-0000-4000-8000-000000000000',bookIds:['book'],fileIds:['image'],expected:[{id:'book:1',rows:2,hash:'a'.repeat(64)}]});
+test('activation binds the exact verified sheet and file identities',async()=>{const {activationManifest}=await load;assert.deepEqual(activationManifest(payload()),{bookIds:['book'],sheetIds:['book:1'],fileIds:['image']});for(const mutate of [p=>p.expected.push(p.expected[0]),p=>p.fileIds.push('image'),p=>p.expected[0].hash='bad',p=>p.expected[0].rows=0]){const p=payload();mutate(p);assert.throws(()=>activationManifest(p));}});
+test('activation uses complete row indices and preserves typed date cells',async()=>{const {activationGrid}=await load;const date={$type:'date',value:'2026-12-31T00:00:00Z'};assert.deepEqual(activationGrid([{row:1,cells:['header']},{row:3,cells:[date,'02',false,0]}]),[['header'],[],[date,'02',false,0]]);assert.throws(()=>activationGrid([{row:0,cells:[]}]));});
