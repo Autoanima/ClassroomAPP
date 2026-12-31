@@ -16,3 +16,6 @@ export function canLinkFile(id,snapshot,teacher){
   // A pasted ID in a public message must never turn into a private-card URL.
   return folder?.name!=='請假卡'&&(/^image\//.test(file.mime)||file.mime==='application/pdf');
 }
+export function retiredGoogleImage(file,folderId,incomingIds){
+  return file.folder_id===folderId&&/^image\//.test(file.mime)&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/i.test(file.id)&&!incomingIds.has(file.id);
+}

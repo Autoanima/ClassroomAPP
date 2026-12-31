@@ -1,7 +1,7 @@
 import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createRuntime} from './runtime.mjs';
 import {BlobValue} from './platform.mjs';
-import {canonicalFileLinks,canLinkFile} from './links.mjs';
+import {canonicalFileLinks,canLinkFile,retiredGoogleImage} from './links.mjs';
 const base=Deno.env.get('SUPABASE_URL')!,key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const endpoint=base+'/functions/v1/classroom-api';
 const googleRefreshes=new Map<string,number>();
@@ -115,9 +115,7 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
             const existingFolder=snapshot.folders.find((f:any)=>f.id===dep.id);
             if(!existingFolder){snapshot.folders.push(data.folder);loaded.newFolders.push(data.folder);}
             const ids=new Set(data.files.map((f:any)=>f.id));
-            for(const file of snapshot.files.filter((f:any)=>f.folder_id===dep.id&&!/^[a-f0-9]{8}-[a-f0-9-]{27}$/i.test(f.id))){
-              if(!ids.has(file.id)){file.trashed=true;loaded.changedFiles.add(file.id);}
-            }
+            for(const file of snapshot.files.filter((f:any)=>retiredGoogleImage(f,dep.id,ids))){file.trashed=true;loaded.changedFiles.add(file.id);}
             for(const incoming of data.files){
               const existing=snapshot.files.find((f:any)=>f.id===incoming.id);
               if(!existing){snapshot.files.push({...incoming,storage_path:null});loaded.changedFiles.add(incoming.id);}
