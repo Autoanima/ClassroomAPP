@@ -1867,10 +1867,10 @@
     const O = roster?.outdoor;
     h += `<details class="jobs-fold"${openFolds.has('outdoor') ? ' open' : ''} data-fold="outdoor"><summary>🌳 ${esc(D.outdoor.label)}工作分配</summary>`;
     if (O) {
-      h += `<p class="muted small">${canRoster() ? '<b>點名字就可以換人</b>。' : ''}存在試算表的「外掃工作分配」工作表（以這個 App 為主）。</p>`;
+      h += `<p class="muted small">${canRoster() ? '<b>點名字就可以換人</b>。' : ''}外掃工作分配儲存在班級雲端，以這個 App 的名單為準。</p>`;
       h += outdoorDiagram(O);
     } else if (isTeacher()) {
-      h += `<p class="small">還沒有連結外掃區。貼上「外掃區檢查」App 使用的 Google 試算表網址，兩邊的工作分配就會同步。</p>
+      h += `<p class="small">還沒有連結外掃區。貼上「外掃區檢查」App 使用的 Google 試算表網址，即可匯入原有的外掃工作分配。</p>
         <input type="url" id="outdoorUrl" placeholder="https://docs.google.com/spreadsheets/d/…" autocomplete="off">
         <div class="actions"><button type="button" class="btn btn--primary wide" id="outdoorLink">連結外掃區</button></div>`;
     } else {
@@ -1896,7 +1896,7 @@
           h += `<div class="cadre-row"><span class="jt">${esc(s.short || s.label)}</span><span class="jn">${nameChips([inspectorName(s.id)])}</span></div>`;
         });
       }
-      h += `</div>${roster?.cadres ? `<p class="muted small">名單存在試算表「${esc(roster.cadreSource || '幹部名單')}」工作表。</p>` : ''}
+      h += `</div>${roster?.cadres ? `<p class="muted small">幹部名單儲存在班級雲端，調整後會同步到各功能。</p>` : ''}
         ${isTeacher() ? `<div class="actions"><button type="button" class="btn btn--primary wide" id="editCadres">✏️ 修改幹部名單</button></div>` : '<p class="muted small">只有導師可以修改幹部名單。</p>'}</details>`;
     }
     root.innerHTML = h + '<div id="workPickSections"></div>';
@@ -2226,7 +2226,7 @@
     let h = sheetHead('🎖 修改幹部名單', '一列一個職位；同一人可以兼好幾個職位');
     h += `<datalist id="cadreRoles">${roleList.map(r => `<option value="${esc(r)}">`).join('')}</datalist><div id="cadreRows">${pairs.map(p => cadreRowHtml(p[0], p[1])).join('')}</div>
       <div class="actions"><button type="button" class="btn wide" data-act="cadreAdd">＋ 新增一列</button></div>
-      <p class="muted small">儲存後會寫回試算表「${esc(roster.cadreSource || '學生/幹部名單')}」的職位欄（身分證字號等其他欄位不會動）。</p>
+      <p class="muted small">儲存後會更新班級幹部職位，其他個人資料不受影響。</p>
       <div class="save-bar"><button type="button" class="btn btn--primary" data-act="cadreSave">儲存</button></div>`;
     openSheet({ kind: 'sheetCadres' }, h);
   }
@@ -2238,7 +2238,7 @@
     if (act === 'cadreDel') { b.closest('.cadre-edit').remove(); return; }
     if (act !== 'cadreSave') return;
     const pairs = [...document.querySelectorAll('#cadreRows .cadre-edit')].map(r => [r.querySelector('select').value, r.querySelector('input').value.trim()]).filter(p => p[0] && p[1]);
-    if (!await ask(`儲存幹部名單（共 ${pairs.length} 個職位）？\n會寫回試算表。`, '儲存')) return;
+    if (!await ask(`儲存幹部名單（共 ${pairs.length} 個職位）？\n會儲存到班級雲端。`, '儲存')) return;
     b.disabled = true; b.textContent = '儲存中…';
     try {
       const r = await api('saveCadres', { pairs });

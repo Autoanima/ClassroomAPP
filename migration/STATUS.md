@@ -1,24 +1,25 @@
-# Supabase migration checkpoint
+# Supabase migration result
 
-Production has NOT been switched. GitHub main and the original Apps Script deployment remain authoritative. Do not enable app_runtime_state.active until the following gates pass.
+Production switched to Supabase Free on 2026-12-31 at 12:41 UTC (20:41 Asia/Taipei). Project: `kshkshnxtpeoetldkzgp`, Tokyo. The native API is `https://kshkshnxtpeoetldkzgp.supabase.co/functions/v1/classroom-api`; the website remains `https://autoanima.github.io/ClassroomAPP/`.
 
-Project: kshkshnxtpeoetldkzgp (Free, Tokyo). Original bulk import: 44 worksheets / 39,520 rows, 1,442 binary files and 4 Google workbooks. All 44 original worksheet archives are in private Storage. Storage object sizes match the file manifest; database was approximately 40 MB. Google private backup folder: https://drive.google.com/drive/folders/1g0ZVklP4YlDH3oapHBuJpteNmuy1SD0h
+## Preserved data and features
 
-18 major cloud reads passed; 126 local tests passed at this checkpoint. These do not constitute complete end-to-end parity. Browser access to the local preview origin was declined. Do not work around that denial. The preview server was stopped, its temporary authorization revoked, and its credential file removed.
+The final frozen snapshot contains **4 workbooks, 45 worksheets, 39,755 rows and 1,473 file entries** (1,469 binary files and 4 Google workbooks). All 45 typed-cell SHA-256 hashes matched Supabase, and all 45 original source worksheets were checked again before activation. Every required private binary has its checksum and matching Storage object and byte size; incomplete files: **0**. New data created since the initial bulk backup is included.
 
-## Blocking work
+Original business rules, account passwords, session signing, role permissions and current sessions are retained. The native domain is generated from the original Apps Script business code; the live original main program matched the repository version, excluding its private CONFIG. Optional Google portrait-folder and workbook imports remain available through the protected original bridge. New business records and uploads use Supabase.
 
-- Implement durable CacheService semantics. runtime.mjs currently uses a request-local Map. Arena readiness/progress, homework reminder throttling, and selection caches must persist across requests. The empty CLI-created persistent_runtime_cache migration is reserved for this work. Cache-only progress updates should not invalidate the entire classroom revision; protect readiness with cache key revisions so simultaneous readiness cannot stall a match. Test two separate requests and concurrent updates.
-- Export surviving non-derivable arena readiness/progress caches during the final source snapshot. Derived caches can be recomputed.
-- FinalSyncGoogle.gs must drain pre-existing Apps Script requests before making frozen copies (up to the Apps Script execution limit). Its current immediate-copy implementation is not sufficient for a guaranteed final cutover. Add a scheduled drain phase, maintenance expiry checks, and safe abort restoration.
-- Deploy and verify the newly authored Google bridge and final-sync helpers. They have not been installed in Apps Script. Preserve the live CONFIG block; never commit credentials. The original deployment remains v81.
-- Re-deploy the latest native modules after completing these gates; cloud API version 5 predates the latest local code. Cloud importer version 5 supports final snapshot verification.
-- Run expanded VerifyGoogle.gs (now 30+ read/image checks), native write/CAS tests under service_role with rollback, permissions tests, and optional Drive/workbook import checks.
-- Complete final table hash checks and file synchronization under the maintenance gate, then activate native runtime, forward old clients through Apps Script, and only then change config.js and publish main. config.js still points at Google intentionally.
-- Reconcile local migration filenames with the hosted migration history before future CLI push. Some initial draft filenames differ from hosted timestamps. Preserve all SQL and do not blindly reapply them.
+## Cutover and verification
 
-## Cutover safeguards
+The final worker paused original app writes and hourly Google jobs, drained existing requests, copied the workbooks, imported changes, verified native contents and rechecked source contents. It then forwarded the original Apps Script API, enabled the native runtime and revoked the temporary import run in a verified database transaction. The run is marked `cutover`, with authorization revoked at `2026-12-31T12:41:19.387156Z`.
 
-All app tables have RLS enabled and anonymous/authenticated table access revoked. Storage is private. Server credentials are never in frontend configuration. Preserve existing session signing secret and ID salt. FinalSyncGoogle has start/continue/activate/abort functions but is not ready to run until its drain phase is implemented. Native staging requests simulate domain mutations without saving them. Hourly duty and cadre cron jobs are installed but dispatch does nothing while runtime.active is false.
+Validation passed: **135 local automated tests**, **31 cloud feature reads**, **13 existing-session/role cases**, and **4 original/new API comparisons**. Both native scheduled handlers returned HTTP 200 with `ok=true`. Service-role commits, persistent cache, stale-revision rejection and duplicate requests were verified in a rolled-back transaction. Activation failure recovery, lost activation responses and concurrent final-worker protection have automated coverage.
 
-The temporary import authorization is limited in time. Check migration_runs expiry before continuing. Private settings and source backups remain in Google Drive. Keep the source site usable until all gates pass.
+All app tables have RLS and deny direct anonymous/authenticated access; Storage is private. Security, performance and health checks completed with **no warning-level findings**. Native API v8 and importer v9 were deployed. Migration SQL files match hosted history.
+
+Browser access to the local preview was declined; no visual browser test is claimed. API contracts, business-rule tests and data checks are the available verification.
+
+## Backups and operations
+
+Original Google workbooks, frozen final copies, original gzip archives and private settings remain preserved. Original private backup folder: https://drive.google.com/drive/folders/1g0ZVklP4YlDH3oapHBuJpteNmuy1SD0h . Do not revert to stale Google data after Supabase writes begin; restore the latest Supabase records first.
+
+The frontend keeps existing login settings and changes known old API URLs to the native endpoint. Devices with older cached frontend code continue through the original Apps Script forwarding endpoint. See [cloud operations](../docs/supabase-operations.md) for maintenance and recovery.
