@@ -22,12 +22,12 @@ export function parseRange(args,maxRows=1000,maxColumns=26){
 }
 class Range {
   constructor(sheet,args){this.sheet=sheet;Object.assign(this,parseRange(args,sheet.getMaxRows()));}
-  getValues(){const data=this.sheet.data();return Array.from({length:this.rows},(_,r)=>Array.from({length:this.cols},(_,c)=>(this.sheet.ctx.decodeCell||decodeCell)(data[this.row+r-1]?.[this.col+c-1]??'')));}
+  getValues(){const data=this.sheet.rangeData(this.row,this.rows);return Array.from({length:this.rows},(_,r)=>Array.from({length:this.cols},(_,c)=>(this.sheet.ctx.decodeCell||decodeCell)(data[this.row+r-1]?.[this.col+c-1]??'')));}
   getValue(){return this.getValues()[0][0];}
   getDisplayValues(){return this.getValues().map(row=>row.map(x=>x instanceof Date?this.sheet.ctx.formatDate(x,'yyyy/MM/dd HH:mm:ss'):String(x??'')));}
   setValues(values){
     if(values.length!==this.rows||values.some(r=>!Array.isArray(r)||r.length!==this.cols))throw Error('Range size does not match values');
-    this.sheet.data();
+    this.sheet.rangeData(this.row,this.rows);
     const data=this.sheet.ctx.mutableGrid?this.sheet.ctx.mutableGrid(this.sheet.id):this.sheet.data();let changed=false;
     values.forEach((row,r)=>row.forEach((value,c)=>{
       const ri=this.row+r-1,ci=this.col+c-1,cell=encodeCell(literal(value));
@@ -51,18 +51,20 @@ for(const name of ['setFontWeight','setBackground','setFontColor','setFontSize',
 class Sheet {
   constructor(ctx,meta){this.ctx=ctx;Object.assign(this,meta);}
   data(){
+    if(this.ctx.isPartialSheet?.(this.id))this.ctx.need('sheet',this.id);
     if(!this.ctx.grids.has(this.id)){this.ctx.need('sheet',this.id);return [];}
     return this.ctx.grids.get(this.id);
   }
+  rangeData(row,count){return this.ctx.isPartialSheet?.(this.id)?this.ctx.readPartialRange(this.id,row,count):this.data();}
   getName(){return this.name;}
   setName(name){
     if(this.ctx.sheets.some(s=>s.book_id===this.book_id&&s.id!==this.id&&s.name===name))throw Error('Duplicate sheet name');
     this.data();this.name=String(name);this.ctx.sheets.find(s=>s.id===this.id).name=this.name;this.ctx.dirtySheets.add(this.id);return this;
   }
   getSheetId(){return this.source_sheet_id;}
-  getLastRow(){const data=this.data();for(let r=data.length-1;r>=0;r--)if(data[r].some(x=>!empty(x)))return r+1;return 0;}
-  getLastColumn(){return this.data().reduce((n,row)=>{let i=row.length;while(i>0&&empty(row[i-1]))i--;return Math.max(n,i);},0);}
-  getMaxRows(){return Math.max(1000,this.data().length);}
+  getLastRow(){if(this.ctx.isPartialSheet?.(this.id))return Math.max(this.source_rows,this.ctx.grids.get(this.id)?.length||0);const data=this.data();for(let r=data.length-1;r>=0;r--)if(data[r]?.some(x=>!empty(x)))return r+1;return 0;}
+  getLastColumn(){if(this.ctx.isPartialSheet?.(this.id))return Math.max(1,this.source_columns||1);return this.data().reduce((n,row)=>{let i=row.length;while(i>0&&empty(row[i-1]))i--;return Math.max(n,i);},0);}
+  getMaxRows(){return this.ctx.isPartialSheet?.(this.id)?Math.max(1000,this.getLastRow()):Math.max(1000,this.data().length);}
   getRange(...args){return new Range(this,args);}
   getDataRange(){return this.getRange(1,1,Math.max(1,this.getLastRow()),Math.max(1,this.getLastColumn()));}
   appendRow(row){this.getRange(this.getLastRow()+1,1,1,row.length).setValues([row]);return this;}

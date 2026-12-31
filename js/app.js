@@ -1426,8 +1426,21 @@
     return { ok: true, sheetName: '（測試模式）', sheetUrl: '' };
   }
   const pendingReads=new Map();
+  const startupCache=window.ClassroomStartup?.createStartupCache();
+  const startupIdentity=()=>JSON.stringify([settings.gasUrl,settings.sid,settings.token,settings.me,settings.role]);
+  const nativeStartup=()=>!TEST&&!SIM&&CFG.backend==='supabase'&&settings.gasUrl?.includes('.supabase.co/functions/v1/classroom-api');
+  const startupReadActions=new Set(['bootstrap','ping','pointsBoard','rankOrder','rankInfo','studentSnapshot','shopState','selState','stuState','investState','arenaState','cleanLeaves','boardPrefs','accImages','petImage','rideImage','giftBoxImage','checkHistory']);
+  function prepareStartup(){
+    if(nativeStartup()&&(settings.token||settings.sid))startupCache?.prepare(startupIdentity(),()=>apiRequest('bootstrap'));
+  }
   const sharedReadActions=new Set(['getStudents','getRoster','getSeats','getFaces','getLeave','cleanLeaves','getLunch','getLunchHistory','getPets','shopState','getBoard','getMail','rankInfo','getCheckLive','getTimetable']);
   async function api(action,payload={}) {
+    if(nativeStartup()){
+      const read=/^get[A-Z]/.test(action)||startupReadActions.has(action)||(action==='classControl'&&['duty','jobs','absences','ignoredStudents'].includes(payload.command?.act));
+      if(!read)startupCache?.reset();
+      const seeded=await startupCache?.read(action,payload,startupIdentity());
+      if(seeded)return seeded;
+    }
     if(!sharedReadActions.has(action)){
       pendingReads.clear();
       return apiRequest(action,payload).finally(()=>pendingReads.clear());
@@ -2606,7 +2619,7 @@
   };
 
   // ── 自動更新：切回 App 或每 10 分鐘檢查 GitHub 上的檔案有沒有變 ──
-  const WATCH = ['index.html', 'sw.js','config.js', 'js/map-data.js', 'js/sel-engine.js', 'js/app.js', 'js/seats.js', 'js/points.js', 'js/draw.js', 'js/shop.js', 'js/line.js', 'js/board.js', 'js/mail.js', 'js/fund.js', 'js/lunch.js', 'js/giftbox.js', 'js/vocab.js', 'js/invest-engine.js', 'js/invest.js', 'js/leave.js', 'js/notes.js', 'js/prefetch.js', 'css/style.css'];
+  const WATCH = ['index.html', 'sw.js','config.js', 'js/map-data.js', 'js/sel-engine.js', 'js/startup-cache.js', 'js/app.js', 'js/seats.js', 'js/points.js', 'js/draw.js', 'js/shop.js', 'js/line.js', 'js/board.js', 'js/mail.js', 'js/fund.js', 'js/lunch.js', 'js/giftbox.js', 'js/vocab.js', 'js/invest-engine.js', 'js/invest.js', 'js/leave.js', 'js/notes.js', 'js/prefetch.js', 'css/style.css'];
   async function fingerprint() {
     try {
       const tags = await Promise.all(WATCH.map(async u => {
@@ -2689,6 +2702,7 @@
   // ── 登入：老師／幹部用密碼；學生用身分證字號（選位）──
   let started = false;
   function start() {
+    prepareStartup();
     document.body.classList.remove('locked');
     document.body.classList.toggle('role-student', isStudent());
     document.body.classList.toggle('role-guest', isGuest());
@@ -2765,12 +2779,13 @@
     const slow = setTimeout(() => { $('#lockMsg').innerHTML = '<span class="muted">正在連線到班級雲端，請稍候…</span>'; }, 4000);
     try {
       // 導師：統一密碼；幹部：自己的身分證字號（首字母大小寫都可以）
-      const r = await api('login', { pw });
+      const r = await api('login', { pw, ...(nativeStartup()?{includeBootstrap:true}:{}) });
       if (r.role === 'teacher') Object.assign(settings, { role: 'staff', token: pw, inspector: D.teacherLabel, sid: '', me: '' });
       else if(r.role==='guest')Object.assign(settings,{role:'guest',sid:r.sid,me:'',token:'',inspector:'任課老師'});
       else Object.assign(settings, { role: r.role === 'student' ? 'student' : 'cadre', token: '', sid: r.sid, me: r.me, inspector: r.role === 'student' ? '' : r.me });
       if(r.roster)applyRoster(r.roster);
       saveSettings();
+      if(nativeStartup()&&r.bootstrap?.ok)startupCache?.seed(r.bootstrap,startupIdentity());
       $('#lockPw').value = '';
       clearTimeout(slow);
       if(isGuest()){ui.tab='seats';ui.view='teacher';}

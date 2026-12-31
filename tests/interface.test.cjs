@@ -284,7 +284,7 @@ test('unified roster save carries outdoor inspectors and workers while preservin
 
 test('concurrent identical reads share one request, mutations stay distinct, and failed reads can retry',async()=>{
  const s=read('app.js'),calls=[];
- const c=vm.createContext({settings:{gasUrl:'url',sid:'one'},apiRequest:(action,payload)=>new Promise((resolve,reject)=>calls.push({action,resolve,reject}))});
+ const c=vm.createContext({window:{},TEST:false,SIM:'',CFG:{},settings:{gasUrl:'url',sid:'one'},apiRequest:(action,payload)=>new Promise((resolve,reject)=>calls.push({action,resolve,reject}))});
  vm.runInContext(s.slice(s.indexOf('  const pendingReads='),s.indexOf('  async function apiRequest(')),c);
  const first=c.api('getStudents'),second=c.api('getStudents');
  assert.equal(calls.length,1);calls[0].resolve({ok:true});

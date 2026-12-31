@@ -2605,7 +2605,8 @@ function cancelPack(who, id) {
 
 // ── 飛鴿傳書：寄給同學（或導師）的站內信，3 天後在 App 上消失 ──
 const mailName = who => (who.teacher ? CONFIG.TEACHER_NAME : who.key);
-function mailRows() {
+function mailRows(filter) {
+  if(services.ClassroomData)return services.ClassroomData.mailRows(filter);
   const sh = getSS().getSheetByName(SHEET_MAIL);
   if (!sh || sh.getLastRow() < 2) return [];
   return sh.getRange(2, 1, sh.getLastRow() - 1, HEAD_MAIL.length).getValues()
@@ -2616,7 +2617,7 @@ function mailRows() {
 function delMail(who, id) {
   const me = mailName(who);
   withLock(() => {
-    const m = mailRows().find(x => x.id === String(id) && x.to === me);
+    const m = mailRows({id:String(id),to:me}).find(x => x.id === String(id) && x.to === me);
     if (!m) throw new Error('找不到這封信');
     const sh = getSheet(SHEET_MAIL, HEAD_MAIL);
     if (sh.getRange(1, 6).getValue() !== '收件人刪除') sh.getRange(1, 6).setValue('收件人刪除');
@@ -2629,7 +2630,7 @@ function getMail(who) {
   try { lunchTick(); } catch (e) { Logger.log('訂便當定時工作失敗：' + e); }
   try { investTick(); } catch (e) { Logger.log('投資競賽定時工作失敗：' + e); }
   const me = mailName(who), since = Date.now() - MAIL_DAYS * 86400e3;
-  return mailRows().filter(m => m.to === me && m.t >= since && !m.del && !(who.teacher && m.from === LEAVE_BOT)).sort((a, b) => b.t - a.t).map(m => ({ t: m.t, time: m.time, from: m.from, to: m.to, text: m.text, id: m.id }));
+  return mailRows({to:me,since:new Date(since).toISOString()}).filter(m => m.to === me && m.t >= since && !m.del && !(who.teacher && m.from === LEAVE_BOT)).sort((a, b) => b.t - a.t).map(m => ({ t: m.t, time: m.time, from: m.from, to: m.to, text: m.text, id: m.id }));
 }
 function sendMail(who, to, text) {
   text = String(text || '').trim().slice(0, 200);
@@ -2639,7 +2640,7 @@ function sendMail(who, to, text) {
   if (!ok || to === me) throw new Error('請選擇收件人');
   withLock(() => {
     const today = ymd(new Date());
-    if (!who.teacher && mailRows().filter(m => m.from === me && ymd(new Date(m.t)) === today).length >= MAIL_PER_DAY) throw new Error('今天已經寄了 ' + MAIL_PER_DAY + ' 封，明天再寄');
+    if (!who.teacher && mailRows({from:me,since:new Date(today).toISOString()}).filter(m => m.from === me && ymd(new Date(m.t)) === today).length >= MAIL_PER_DAY) throw new Error('今天已經寄了 ' + MAIL_PER_DAY + ' 封，明天再寄');
     const sh = getSheet(SHEET_MAIL, HEAD_MAIL);
     sh.getRange(sh.getLastRow() + 1, 1, 1, HEAD_MAIL.length).setValues([[new Date(), me, to, text, Utilities.getUuid().slice(0, 8), '']]);
   });
@@ -5883,5 +5884,24 @@ function authorizeRequest(req) {
 
 if(handler==="__authorize")return authorizeRequest(request);
 if(handler){const handlers={dutyTickV2,weeklyCadreTick,investTick,lunchTick,petTick,leaveTick,cleanBonusTick};if(!handlers[handler])throw Error("Unknown scheduled job");return handlers[handler]();}
-return legacyDoPost({postData:{contents:JSON.stringify(request)}});
+
+function nativeBootstrap(authRequest){
+  const auth=authorizeRequest(Object.assign({},authRequest,{action:'getSeats'}));if(!auth.ok)return auth;
+  const bundle={ok:true};
+  for(const [key,action] of Object.entries({students:'getStudents',roster:'getRoster',seats:'getSeats',leaves:'cleanLeaves',duty:'getDuty'})){
+    if(!authorizeRequest(Object.assign({},authRequest,{action})).ok)continue;
+    bundle[key]=JSON.parse(legacyDoPost({postData:{contents:JSON.stringify(Object.assign({},authRequest,{action}))}}).text);
+  }
+  if(auth.who.role!=='G')bundle.controlDuty=JSON.parse(legacyDoPost({postData:{contents:JSON.stringify(Object.assign({},authRequest,{action:'classControl',command:{act:'duty'}}))}}).text);
+  return Object.values(bundle).some(value=>value&&value.ok===false)?{ok:false,error:'啟動資料暫時無法讀取'}:bundle;
+}
+if(request.action==='bootstrap')return nativeBootstrap(request);
+const output=legacyDoPost({postData:{contents:JSON.stringify(request)}});
+if(request.action==='login'&&request.includeBootstrap===true){
+  const result=JSON.parse(output.text);
+  if(result.ok)result.bootstrap=nativeBootstrap(result.role==='teacher'?{token:request.pw}:{sid:result.sid});
+  return result;
+}
+return output;
+
 }

@@ -2,6 +2,7 @@ import {createHash,createHmac,randomUUID,timingSafeEqual} from 'node:crypto';
 import {createRuntime} from './runtime.mjs';
 import {BlobValue} from './platform.mjs';
 import {canonicalFileLinks,canLinkFile,retiredGoogleImage} from './links.mjs';
+import {readSheetPages,readMailPages,needsFileManifest} from './query-data.mjs';
 const base=Deno.env.get('SUPABASE_URL')!,key=Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const endpoint=base+'/functions/v1/classroom-api';
 const googleRefreshes=new Map<string,number>();
@@ -10,7 +11,7 @@ const origins=new Set(['https://autoanima.github.io','http://127.0.0.1:8765','ht
 const cors=(req:Request)=>({'Access-Control-Allow-Origin':origins.has(req.headers.get('origin')||'')?req.headers.get('origin')!:'https://autoanima.github.io','Access-Control-Allow-Headers':'content-type,authorization,x-request-id,x-migration-run','Access-Control-Allow-Methods':'GET,POST,OPTIONS','Vary':'Origin'});
 async function db(path:string,body?:unknown){
   const response=await fetch(base+'/rest/v1/'+path,{method:body===undefined?'GET':'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});
-  if(!response.ok)throw Error('Database request failed');
+  if(!response.ok)throw Error('Database request failed: '+response.status+' / '+path.split('?')[0]);
   return await response.json();
 }
 const rpc=(name:string,body={})=>db('rpc/'+name,body);
@@ -48,7 +49,7 @@ async function fileResponse(req:Request,snapshot:any){
   if(kind==='book'&&id===snapshot.properties.PUBLIC_RANK_ID){
     const sheets=snapshot.sheets.filter((s:any)=>s.book_id===id);
     const tables=await Promise.all(sheets.map(async(s:any)=>{
-      const rows=await rpc('classroom_read_sheet',{p_id:s.id});
+      const rows=await readSheetPages(rpc,s.id);
       return '<h2>'+escape(s.name)+'</h2><table>'+rows.map((r:any)=>'<tr>'+r.cells.map((v:any)=>'<td>'+escape(v?.$type==='date'?v.value:v)+'</td>').join('')+'</tr>').join('')+'</table>';
     }));
     return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>段考班名次</title><style>body{font:16px system-ui;margin:20px}table{border-collapse:collapse}td{border:1px solid #ddd;padding:8px;white-space:nowrap}</style>'+tables.join(''),{headers:{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'",'Cache-Control':'private,no-store'}});
@@ -73,30 +74,38 @@ function resolveLinks(result:unknown,snapshot:any,request:any){
   const walk=(v:any):any=>typeof v==='string'?string(v):Array.isArray(v)?v.map(walk):v&&typeof v==='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,walk(x)])):v;
   return walk(canonicalFileLinks(result,endpoint,snapshot.files));
 }
-async function execute(request:any,requestId:string,fingerprint:string,preview=false,handler?:string){
+async function execute(request:any,requestId:string,fingerprint:string,initialSnapshot:any,preview=false,handler?:string){
   const identity:any={now:Date.now(),uuids:[] as string[],randoms:[] as number[],newUuid:randomUUID,newRandom:Math.random};
-  const reads=new Set(['login','staffLogin','stuLogin','guestLogin','ping','pointsBoard','rankOrder','rankInfo','studentSnapshot','shopState','selState','stuState','investState','arenaState','cleanLeaves','boardPrefs','accImages','petImage','rideImage','giftBoxImage','checkHistory']);
+  const reads=new Set(['bootstrap','login','staffLogin','stuLogin','guestLogin','ping','pointsBoard','rankOrder','rankInfo','studentSnapshot','shopState','selState','stuState','investState','arenaState','cleanLeaves','boardPrefs','accImages','petImage','rideImage','giftBoxImage','checkHistory']);
   const cacheable=!handler&&!preview&&!/^get[A-Z]/.test(request.action)&&!reads.has(request.action);
   let cached:any;
   for(let conflict=0;conflict<5;conflict++){
     if(cacheable){const saved=await db('app_requests?select=fingerprint,response&id=eq.'+encodeURIComponent(requestId));cached=saved[0];if(cached&&cached.fingerprint!==fingerprint)throw Error('Request identity conflict');}
-    const snapshot=await rpc('classroom_snapshot');
+    const snapshot=conflict===0?initialSnapshot:await rpc('classroom_snapshot_v2',{p_include_files:needsFileManifest(request.action)});
     request=canonicalFileLinks(request,endpoint,snapshot.files);
     const linked=snapshot.properties.FACE_LINK_ID||snapshot.config.FACE_FOLDER_ID||'';
     const requested=String(request.url||''),folderMatch=requested.match(/folders\/([\w-]{10,})/)||requested.match(/[?&]id=([\w-]{10,})/)||requested.match(/^([\w-]{20,})$/);
     identity.refreshFolderIds=request.action==='setFaceFolder'&&folderMatch?[folderMatch[1]]:request.action==='getFaces'&&linked&&Date.now()-(googleRefreshes.get(linked)||0)>5*60e3?[linked]:[];
     const bookMatch=requested.match(/\/d\/([\w-]{20,})/)||requested.match(/^([\w-]{20,})$/);
     identity.refreshBookIds=request.action==='setOutdoorSheet'&&bookMatch?[bookMatch[1]]:[];
-    const loaded={sheets:new Map(),beforeSheets:new Map(),blobs:new Map(),thumbnails:new Map(),urls:new Map(),newFolders:[] as any[],changedFiles:new Set<string>(),refreshedFolders:new Set<string>(),refreshedBooks:new Set<string>(),importedBooks:[] as any[],importedSheets:[] as any[],importedSheetIds:new Set<string>()};
+    const loaded={sheets:new Map(),fullSheets:new Set<string>(),partialRows:new Map<string,Set<number>>(),mailQueries:new Map(),beforeSheets:new Map(),blobs:new Map(),thumbnails:new Map(),urls:new Map(),newFolders:[] as any[],changedFiles:new Set<string>(),refreshedFolders:new Set<string>(),refreshedBooks:new Set<string>(),importedBooks:[] as any[],importedSheets:[] as any[],importedSheetIds:new Set<string>()};
     for(let pass=0;pass<30;pass++){
       const runtime=createRuntime(snapshot,loaded,identity),result=runtime.run(request,cached?'__authorize':handler);
       if(runtime.pending.size){
         const dependencies=[...runtime.pending.values()] as any[];
         await Promise.all(dependencies.filter(dep=>dep.kind!=='sheet'||!dependencies.some(other=>other.kind==='googleBook'&&dep.id.startsWith(other.id+':'))).map(async(dep:any)=>{
           if(dep.kind==='sheet'){
-            const rows=await rpc('classroom_read_sheet',{p_id:dep.id}),grid:any[]=[];
+            const rows=await readSheetPages(rpc,dep.id),grid:any[]=[];
             for(const row of rows){while(grid.length<row.row)grid.push([]);grid[row.row-1]=row.cells;}
-            loaded.sheets.set(dep.id,grid);
+            loaded.sheets.set(dep.id,grid);loaded.fullSheets.add(dep.id);
+          }else if(dep.kind==='sheetRange'){
+            const range=JSON.parse(dep.id),rows=await readSheetPages(rpc,range.id,range.start,range.end);
+            const meta=snapshot.sheets.find((s:any)=>s.id===range.id),grid=loaded.sheets.get(range.id)||new Array(meta.source_rows);
+            for(const row of rows)grid[row.row-1]=row.cells;
+            loaded.sheets.set(range.id,grid);
+            const covered=loaded.partialRows.get(range.id)||new Set<number>();for(let i=range.start;i<=range.end;i++)covered.add(i);loaded.partialRows.set(range.id,covered);
+          }else if(dep.kind==='mailQuery'){
+            const query=JSON.parse(dep.id);loaded.mailQueries.set(dep.id,await readMailPages(rpc,query.id,query.filter));
           }else if(dep.kind==='googleBook'){
             const data=await googlePortrait(snapshot,{action:'_bridgeWorkbook',book:dep.id});
             const current=snapshot.books.find((b:any)=>b.id===dep.id);if(current)Object.assign(current,data.book);else snapshot.books.push(data.book);
@@ -104,8 +113,8 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
             for(const sheet of data.sheets){
               const current=snapshot.sheets.find((s:any)=>s.id===sheet.id);
               const before:any[]=[];
-              if(current){const old=await rpc('classroom_read_sheet',{p_id:sheet.id});for(const row of old){while(before.length<row.row)before.push([]);before[row.row-1]=row.cells;}}
-              loaded.beforeSheets.set(sheet.id,before);loaded.sheets.set(sheet.id,sheet.values);loaded.importedSheetIds.add(sheet.id);
+              if(current){const old=await readSheetPages(rpc,sheet.id);for(const row of old){while(before.length<row.row)before.push([]);before[row.row-1]=row.cells;}}
+              loaded.beforeSheets.set(sheet.id,before);loaded.sheets.set(sheet.id,sheet.values);loaded.fullSheets.add(sheet.id);loaded.importedSheetIds.add(sheet.id);
               const meta={id:sheet.id,book_id:dep.id,source_sheet_id:sheet.source_sheet_id,name:sheet.name,revision:current?.revision||0,source_rows:sheet.values.length,source_columns:sheet.values[0]?.length||1};
               if(current)Object.assign(current,meta);else{snapshot.sheets.push(meta);loaded.importedSheets.push(meta);}
             }
@@ -172,17 +181,22 @@ async function execute(request:any,requestId:string,fingerprint:string,preview=f
 Deno.serve(async(req:Request)=>{
   if(req.method==='OPTIONS')return new Response(null,{headers:cors(req)});
   try{
-    const snapshot=await rpc('classroom_snapshot');
+    if(!['GET','POST'].includes(req.method))return new Response('Method not allowed',{status:405,headers:cors(req)});
+    let request:any;
+    let text='';
+    if(req.method==='POST'){
+      text=await req.text();
+      if(text.length>12*1024*1024)return new Response('Request too large',{status:413,headers:cors(req)});
+      request=JSON.parse(text);
+      if(!request||typeof request.action!=='string')throw Error('Invalid action');
+    }
+    const includeFiles=req.method==='GET'?new URL(req.url).searchParams.get('kind')==='file':needsFileManifest(request.action);
+    const snapshot=await rpc('classroom_snapshot_v2',{p_include_files:includeFiles});
     if(req.method==='GET'){
       if(new URL(req.url).searchParams.has('kind'))return await fileResponse(req,snapshot);
       return Response.json({ok:true,backend:'supabase',active:!!snapshot.runtime?.active},{headers:cors(req)});
     }
-    if(req.method!=='POST')return new Response('Method not allowed',{status:405,headers:cors(req)});
     if(!snapshot.runtime?.active&&!await allowedPreview(req))return Response.json({ok:false,error:'新後端正在搬移核對中，請繼續使用原站。'},{status:503,headers:cors(req)});
-    const text=await req.text();
-    if(text.length>12*1024*1024)return new Response('Request too large',{status:413,headers:cors(req)});
-    const request=JSON.parse(text);
-    if(!request||typeof request.action!=='string')throw Error('Invalid action');
     let handler:string|undefined;
     if(request.action==='_systemTick'){
       const supplied=req.headers.get('x-classroom-cron')||'';
@@ -192,7 +206,7 @@ Deno.serve(async(req:Request)=>{
     }
     const id=req.headers.get('x-request-id')||request._requestId||randomUUID();
     if(!/^[a-f0-9-]{36}$/i.test(id))throw Error('Invalid request ID');
-    const result=await execute(request,id,sha(text),!snapshot.runtime?.active,handler);
+    const result=await execute(request,id,sha(text),snapshot,!snapshot.runtime?.active,handler);
     if(request.action==='ping'&&result?.ok)Object.assign(result,{backend:'supabase',sheetName:result.sheetName+'（Supabase）',sheetUrl:''});
     return Response.json(result,{headers:{...cors(req),'Cache-Control':'no-store','X-Request-ID':id}});
   }catch(error){
